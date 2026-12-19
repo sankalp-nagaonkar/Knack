@@ -63,6 +63,15 @@ async function run() {
     await page.fill("#messages","line\n".repeat(501));
     assert.match(await page.innerText("#error"), /500/);
     await page.click("#clear");
+    await page.setInputFiles("#file",{name:"mail.csv", mimeType:"text/csv",buffer:Buffer.from("one,two")});
+    assert.match(await page.innerText("#error"), /\.txt file/);
+    await page.setInputFiles("#file",{name:"bad.txt", mimeType:"text/plain",buffer:Buffer.from([0xff])});
+    await page.waitForFunction(() => document.querySelector("#error").textContent.includes("plain UTF-8"));
+    assert.equal(await page.inputValue("#messages"), "");
+    await page.fill("#messages","X".repeat(16385));
+    await page.click("#sort");
+    assert.match(await page.innerText("#error"), /16,384/);
+    await page.click("#clear");
     await page.setInputFiles("#file",{name:"mail.txt",mimeType:"text/plain",
       buffer:Buffer.from('How do I change my PIN?\n\n=1+2\n\u200b＠x\n</script><img src=x>\n日本語,"hi"')});
     await page.waitForFunction(() => document.querySelector("#count").textContent === "5 of 500");

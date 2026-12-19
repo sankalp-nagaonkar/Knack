@@ -13,7 +13,9 @@ import tempfile
 from pathlib import Path
 
 
-def session(codex: str, workspace: Path, env: dict[str, str], train: bool) -> dict:
+def session(
+    codex: str, workspace: Path, env: dict[str, str], train: bool, skills: dict[str, Path]
+) -> dict:
     with subprocess.Popen(
         [codex, "--no-daemon", "app-server"],
         cwd=workspace,
@@ -54,6 +56,20 @@ def session(codex: str, workspace: Path, env: dict[str, str], train: bool) -> di
             status = request("mcpServerStatus/list", {"threadId": thread, "serverName": "knack"}, 3)
             tools = status["data"][0]["tools"]
             print("Codex discovered:", ", ".join(sorted(tools)))
+            manifest = Path(__file__).resolve().parents[1] / "desktop" / "manifest.json"
+            if set(tools) != {tool["name"] for tool in json.loads(manifest.read_bytes())["tools"]}:
+                raise RuntimeError("The advertised tool names did not match the extension.")
+            listed = request("skills/list", {"cwds": [str(workspace)], "forceReload": True}, 5)
+            visible = {
+                s["name"]: Path(s["path"])
+                for entry in listed["data"]
+                for s in entry["skills"]
+                if s.get("enabled", True)
+            }
+            for name, path in skills.items():
+                if visible.get(name) != path:
+                    raise RuntimeError(f"Codex did not discover {name} from the test directory.")
+            print("Codex discovered requested skill metadata:", ", ".join(sorted(skills)))
             tool = "try_knack" if train else "run_saved"
             params = {} if train else {"name": "card-mail", "source": "demo:inbox"}
             result = request(
@@ -80,7 +96,11 @@ def session(codex: str, workspace: Path, env: dict[str, str], train: bool) -> di
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--codex", default="codex", help="executable on PATH or full path")
-    codex = parser.parse_args().codex
+    parser.add_argument(
+        "--hf-mem", type=Path, help="optional inspected hf-mem/SKILL.md from a pinned Knack export"
+    )
+    args = parser.parse_args()
+    codex = args.codex
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         workspace = root / "sample"
@@ -113,8 +133,18 @@ def main() -> None:
             timeout=20,
             check=True,
         )
-        first = session(codex, workspace, env, True)
-        second = session(codex, workspace, env, False)
+        # Only the inspected Markdown in an isolated home, no scripts or model calls.
+        sources = {"knack": Path(__file__).resolve().parents[1] / "skills" / "knack" / "SKILL.md"}
+        if args.hf_mem:
+            sources["hf-mem"] = args.hf_mem
+        skills = {}
+        for name, source in sources.items():
+            dest = root / ".agents" / "skills" / name / "SKILL.md"
+            dest.parent.mkdir(parents=True)
+            dest.write_bytes(source.read_bytes())
+            skills[name] = dest
+        first = session(codex, workspace, env, True, skills)
+        second = session(codex, workspace, env, False, skills)
         if (
             first["training"]["version"] != second["version"]
             or second["rows"] != 12

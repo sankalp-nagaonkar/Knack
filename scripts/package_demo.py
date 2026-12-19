@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import subprocess
+import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -79,6 +82,30 @@ def build(output: Path) -> None:
             "__main__.py": b"from knack.cli import main\nraise SystemExit(main())\n",
         },
     )
+    # The ready-to-use HTML is built by the exact zipapp we ship. No external
+    # workspace, user inputs, optional dependencies or non-deterministic paths.
+    with tempfile.TemporaryDirectory() as scratch:
+        workspace = Path(scratch).resolve()
+        result = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    str((output / "Knack.pyz").absolute()),
+                    "--workspace",
+                    str(workspace),
+                    "--json",
+                    "demo",
+                    "--backend",
+                    "builtin",
+                ],
+                cwd=workspace,
+                timeout=30,
+            )
+        )
+        browser = workspace / result["training"]["browser"]
+        (output / "Try-Knack.html").write_bytes(browser.read_bytes())
     archive(
         output / "Knack-Mac-demo.zip",
         {

@@ -27,7 +27,7 @@ def package(folder):
 def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_path):
     package(tmp_path)
     first = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
-    assert set(first) == {"Knack.mcpb", "Knack.pyz", "Knack-Mac-demo.zip"}
+    assert set(first) == {"Knack.mcpb", "Knack.pyz", "Knack-Mac-demo.zip", "Try-Knack.html"}
     package(tmp_path)
     assert first == {file.name: file.read_bytes() for file in tmp_path.iterdir()}
     with ZipFile(tmp_path / "Knack.mcpb") as bundle:
@@ -91,7 +91,9 @@ def test_zipapp_needs_neither_installed_packages_nor_checkout(tmp_path):
     assert "run card-mail NEW_FILE" in trained["training"]["next"]
     assert "run_saved" not in trained["training"]["next"]
     assert trained["training"]["candidates"] == 2
-    assert (tmp_path / "Knack Demo" / trained["training"]["browser"]).is_file()
+    assert (tmp_path / "Knack Demo" / trained["training"]["browser"]).read_bytes() == (
+        tmp_path / "Try-Knack.html"
+    ).read_bytes()
     catalog = json.loads(
         subprocess.check_output([*cmd, "skills"], cwd=tmp_path, env=env, timeout=20)
     )

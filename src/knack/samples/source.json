@@ -1,0 +1,22 @@
+{
+  "dataset": "BANKING77",
+  "upstream_repository": "PolyAI-LDN/task-specific-datasets",
+  "upstream_revision": "9d081458ff52e53cf7e848f414e6e9344e4e6696",
+  "upstream_file": "banking_data/train.csv",
+  "upstream_license": "CC BY 4.0",
+  "upstream_url": "https://huggingface.co/datasets/PolyAI-LDN/task-specific-datasets/tree/9d081458ff52e53cf7e848f414e6e9344e4e6696/banking_data",
+  "source_sha256": "b06e26ac675513959a63135f11b94ea7786ed02da65db93a5650d8838cbc664b",
+  "attribution": "BANKING77 dataset by PolyAI; licensed under Creative Commons Attribution 4.0 International.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "changes": [
+    "Filtered to card_arrival, change_pin, and request_refund only.",
+    "Mapped labels respectively to Delivery, PIN, and Refund.",
+    "Trimmed surrounding whitespace and removed duplicate text/label rows.",
+    "Added no generated examples to the labelled history."
+  ],
+  "illustrative_inbox": {
+    "description": "Twelve original, unlabelled illustrative messages for inference only; not drawn from BANKING77 and not training or evaluation examples.",
+    "license": "CC0-1.0",
+    "author": "Knack project contributors"
+  }
+}

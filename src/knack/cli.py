@@ -15,13 +15,15 @@ from .predict import predict
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="knack", description="Teach a small model to sort your text."
+        prog="knack",
+        description="Teach a small model to repeat a sorting decision.",
+        epilog="Start with knack demo, or try knack --workspace . preview history.csv. Use relative input names. For a local file, --workspace FOLDER goes before the command.",
     )
     parser.add_argument(
         "--workspace",
         type=Path,
         default=os.environ.get("KNACK_WORKSPACE"),
-        help="existing folder for inputs and results; demo defaults to ./Knack Demo",
+        help="required for local files; use . for this folder. Demo defaults to ./Knack Demo",
     )
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -30,10 +32,20 @@ def _parser() -> argparse.ArgumentParser:
     preview = sub.add_parser("preview", help="list inputs or check label counts")
     preview.add_argument("source", nargs="?")
     train = sub.add_parser("train", help="compare and save a new model")
-    train.add_argument("name")
-    train.add_argument("source")
-    train.add_argument("--task", required=True)
-    train.add_argument("--min-f1", type=float, default=0.8)
+    train.add_argument("name", help="short model name, for example store")
+    train.add_argument(
+        "source",
+        help="relative CSV with message,label columns, TSV, JSONL, reviewed text or demo:history",
+    )
+    train.add_argument(
+        "--task", required=True, help="one decision, for example 'Route store questions'"
+    )
+    train.add_argument(
+        "--min-f1",
+        type=float,
+        default=0.8,
+        help="minimum category-balanced score from 0 to 1 (default 0.8); models must also sort some examples without review",
+    )
     standard = ["auto", "builtin", "tuiml"]
     train.add_argument("--backend", choices=[*standard, "system1", "vision"], default="auto")
     train.add_argument("--epochs", type=int, default=1, help="vision only, 1 to 10")
@@ -50,6 +62,11 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("source")
     review.add_argument("categories", nargs="+")
     review.add_argument("--count", type=int, default=12)
+    for command in (train, preview, review):
+        command.add_argument(
+            "--review-scope",
+            help="separate text decisions by task; reuse the scope from guided-review",
+        )
     sub.add_parser("import-review", help="read only your filled decision cells").add_argument(
         "review_id"
     )
@@ -177,6 +194,11 @@ def main() -> int:
             "guided-review": system_one.review,
         }[action]
         result = command(ws, **args)
+        if action in ("review", "guided-review"):
+            result["next"] = (
+                "Open the review file relative to your workspace. Fill only decision cells and "
+                f"save in place. Then use import-review {result['review_id']} in the same workspace."
+            )
         training = result.get("training", result)
         if training.get("status") == "saved":
             training["next"] = (

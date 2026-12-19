@@ -1,6 +1,7 @@
 """Read local text inputs and store private artifacts in an approved folder."""
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -205,6 +206,12 @@ class Workspace:
         self, source: str, *, text_column: str | None = None, label_column: str | None = None
     ) -> list[tuple[str, str | None]]:
         """Read text and optional human labels from CSV, TSV, JSONL or plain text."""
+        return self.read_snapshot(source, text_column=text_column, label_column=label_column)[0]
+
+    def read_snapshot(
+        self, source: str, *, text_column: str | None = None, label_column: str | None = None
+    ) -> tuple[list[tuple[str, str | None]], str]:
+        """Bind the exact file, including headers, to rows parsed from that same read."""
         parts = _parts(source)
         suffix = Path(parts[-1]).suffix.lower()
         if any(_private(part) for part in parts) or suffix not in _INPUT_TYPES:
@@ -212,7 +219,8 @@ class Workspace:
         if suffix == ".txt" and (text_column is not None or label_column is not None):
             raise KnackError("TXT inputs have one message per line, without columns.")
         try:
-            data = self._read_bytes(parts, _INPUT_BYTES).decode("utf-8-sig")
+            raw = self._read_bytes(parts, _INPUT_BYTES)
+            data = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             raise KnackError("Save the input as UTF-8 and try again.") from None
         with io.StringIO(data, newline="") as lines:
@@ -229,7 +237,7 @@ class Workspace:
                 if len(result) >= _MAX_ROWS:
                     raise KnackError("The input has too many rows; split it into smaller files.")
                 result.append(record)
-            return result
+            return result, hashlib.sha256(raw).hexdigest()
 
     def read_image(self, name: str) -> bytes:
         """Read only a visible image selected by an approved local manifest."""

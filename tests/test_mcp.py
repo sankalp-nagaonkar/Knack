@@ -12,8 +12,14 @@ from mcp.client.stdio import stdio_client
 
 
 @asynccontextmanager
-async def connect(root: Path):
-    env = {"KNACK_WORKSPACE": str(root)}
+async def connect(root: Path, runtime: dict[str, str] | None = None):
+    env = {
+        "KNACK_WORKSPACE": str(root),
+        "HF_HUB_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        **(runtime or {}),
+    }
     command = sys.executable
     args = ["-m", "knack.server"]
     if folder := os.environ.get("KNACK_TEST_BUNDLE_ROOT"):
@@ -90,7 +96,17 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                 source="demo:history",
             )
             assert trained["status"] == "saved"
+            await call(
+                client,
+                "add_examples",
+                name="earlier",
+                examples=[{"text": "first", "label": "CONFIDENTIAL"}],
+            )
         async with connect(folder) as other:
+            updated = await call(
+                other, "add_examples", name="earlier", examples=[{"text": "second", "label": "B"}]
+            )
+            assert updated["labels"] == {"Category 1": 1, "Category 2": 1}
             models = await call(other, "list_models")
             assert models["models"][0]["version"] == trained["version"]
             result = await call(other, "run_saved", name="my-cards", source="mail.csv")

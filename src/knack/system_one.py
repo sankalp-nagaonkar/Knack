@@ -119,10 +119,12 @@ def _task(ws: Workspace, key: str, task: str | None, criteria: dict | None):
     )
 
 
-def _save(ws: Workspace, key: str, spec: dict, version: str | None) -> dict:
+def _save(
+    ws: Workspace, key: str, spec: dict, version: str | None, *, new_id: str | None = None
+) -> dict:
     reuse = version is not None
     if not reuse:
-        version = sources.stamp()
+        version = new_id or sources.stamp()
         ws.save(f"{_REGISTRY}/{key}/{version}/task.json", sources.encode(spec))
     return {
         "engine": "laya",
@@ -146,7 +148,9 @@ def decide(
     """Score a batch without fitting. Optionally compare with independently provided labels."""
     key = sources.slug(name)
     base, spec, version = _task(ws, key, task, criteria)
-    data = sources.resolve(ws, source, text_column, label_column)
+    # Evaluate only an independently supplied, already labeled snapshot. Never
+    # compare against decisions gathered from a different guided or text review.
+    data = sources.resolve(ws, source, text_column, label_column, include_reviews=False)
     options = spec["criteria"]
     if len(data.rows) > 500:
         raise KnackError("Use up to 500 messages for each frozen System 1 decision batch.")
@@ -229,7 +233,8 @@ def review(
         raise KnackError("Choose an approved local file with unlabeled messages.")
     base, spec, version = _task(ws, key, task, criteria)
     task, options = spec["task"], spec["criteria"]
-    data = sources.resolve(ws, source, text_column, label_column)
+    scope = version or sources.stamp()
+    data = sources.resolve(ws, source, text_column, label_column, review_scope=scope)
     if not set(sources.summary(data.rows)["labels"]).issubset(options):
         raise KnackError("Include all existing categories in your review choices.")
     pending = [i for i, (_, label) in enumerate(data.rows) if label is None]
@@ -272,7 +277,8 @@ def review(
         ),
     )
     return {
-        **_save(ws, key, spec, version),
+        **_save(ws, key, spec, version, new_id=scope),
+        "review_scope": scope,
         "status": "needs_human_review",
         "review_id": review_id,
         "file": sheet["file"],

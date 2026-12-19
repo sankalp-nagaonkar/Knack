@@ -36,10 +36,11 @@ def preview(
     source: str | None = None,
     text_column: str | None = None,
     label_column: str | None = None,
+    review_scope: str | None = None,
 ) -> dict:
     if not source:
         return catalog(ws)
-    return resolve(ws, source, text_column, label_column).preview()
+    return resolve(ws, source, text_column, label_column, review_scope=review_scope).preview()
 
 
 def _folder(key: str, version: str) -> str:
@@ -99,6 +100,30 @@ def _evidence(report: dict) -> dict:
     return result
 
 
+def _failure(report: dict) -> str:
+    tested = report["test"]
+    stage = "holdout" if tested is not None else "validation"
+    results = [tested] if tested is not None else [c["validation"] for c in report["candidates"]]
+    if all(row["review_rate"] == 1 for row in results):
+        return f"Every {stage} example needed human review. No decisions could be automated."
+    if any(row["macro_f1"] >= report["min_f1"] for row in results):
+        return f"The only models that met the {stage} score flagged every example for review."
+    return f"No model reached the required macro F1 on {stage} examples."
+
+
+def _data(ws, recipe, source, text_column, label_column=None, review_scope=None):
+    if recipe == "vision" and (
+        source in (HISTORY, INBOX) or source.startswith("lesson:") or review_scope
+    ):
+        raise KnackError("Use an approved local file of image paths, not a lesson or text review.")
+    data = resolve(ws, source, text_column, label_column, review_scope=review_scope)
+    if recipe == "vision" and data.confirmed:
+        raise KnackError(
+            "Text sheet decisions cannot verify images. Use a fresh labeled image table."
+        )
+    return data
+
+
 def fit_and_evaluate(
     ws: Workspace,
     name: str,
@@ -109,6 +134,7 @@ def fit_and_evaluate(
     label_column: str | None = None,
     backend: Backend = "auto",
     epochs: int = 1,
+    review_scope: str | None = None,
 ) -> dict:
     """Only publish complete, passing models; record the source of their labels."""
     key = slug(name)
@@ -120,11 +146,9 @@ def fit_and_evaluate(
         raise KnackError("The sample inbox is for prediction only. Use demo:history to train.")
     if backend != "vision" and epochs != 1:
         raise KnackError("Only vision accepts custom epochs.")
-    if backend == "vision" and (source == HISTORY or source.startswith("lesson:")):
-        raise KnackError("Use an approved local table of image paths and verified categories.")
-    data = resolve(ws, source, text_column, label_column)
+    data = _data(ws, backend, source, text_column, label_column, review_scope)
     # For images, path spelling does not tell us whether two inputs are different.
-    batch = advanced.inputs(ws, backend, data.rows)
+    batch = advanced.inputs(ws, backend, data.rows, labeled_only=True)
     data.rows = batch.rows
     info = data.preview()
     if not info["ready_to_try"]:
@@ -158,6 +182,7 @@ def fit_and_evaluate(
         "source": source,
         "text_column": text_column,
         "label_column": label_column,
+        "review_scope": review_scope,
         "fingerprint": data.fingerprint,
         "provenance": data.provenance,
         "human_reviewed": data.confirmed,
@@ -171,6 +196,7 @@ def fit_and_evaluate(
         )
     if artifacts is None:
         path = f"{RESULTS}/evaluation-{key}-{version}.json"
+        result["reason"] = card["reason"] = _failure(report)
         ws.save(path, encode(card))
         return {
             "status": "target_missed",
@@ -309,8 +335,8 @@ def assess_saved(
     if _sha(index) != receipt["index_sha256"]:
         raise KnackError("The assessment index changed. Restore this version's original index.")
     recipe = receipt["recipe"]
-    data = resolve(ws, source, text_column, label_column)
-    batch = advanced.inputs(ws, recipe, data.rows)
+    data = _data(ws, recipe, source, text_column, label_column)
+    batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
     rows, counts = assessment.fresh_rows(config["labels"], index, batch.rows)
     start = perf_counter()
     decisions = _predict(recipe, artifacts, config, batch, [text for text, _ in rows])
@@ -345,7 +371,7 @@ def run_saved(
     key = slug(name)
     version, receipt, config, artifacts = _restore(ws, key, version)
     recipe = receipt.get("recipe", "text")
-    data = resolve(ws, source, text_column)
+    data = _data(ws, recipe, source, text_column)
     batch = advanced.inputs(ws, recipe, data.rows)
     predictions = _predict(recipe, artifacts, config, batch, [text for text, _ in batch.rows])
     output = []

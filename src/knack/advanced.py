@@ -30,7 +30,9 @@ class Batch:
     images: dict[str, bytes] = field(default_factory=dict)
 
 
-def inputs(ws: Workspace, engine: str, rows: list[tuple[str, str | None]]) -> Batch:
+def inputs(
+    ws: Workspace, engine: str, rows: list[tuple[str, str | None]], *, labeled_only: bool = False
+) -> Batch:
     if engine == "system1" and len(rows) > 2000:
         raise KnackError("Use at most 2,000 rows per local System 1 batch.")
     if engine != "vision":
@@ -45,6 +47,9 @@ def inputs(ws: Workspace, engine: str, rows: list[tuple[str, str | None]]) -> Ba
     batch = Batch([])
     size = 0
     for name, label in rows:
+        if labeled_only and label is None:
+            batch.rows.append((name, None))
+            continue
         raw = ws.read_image(name)
         size += len(raw)
         if size > 64 * 1024 * 1024:

@@ -85,12 +85,15 @@ def create_server(ws: Workspace) -> MCPServer:
 
     @server.tool(structured_output=True, annotations=READ)
     def preview(
-        source: str | None = None, text_column: str | None = None, label_column: str | None = None
+        source: str | None = None,
+        text_column: str | None = None,
+        label_column: str | None = None,
+        review_scope: str | None = None,
     ) -> dict:
         """With permission, list input filenames in the chosen folder. Or give one relative
         source, lesson:name or demo:history to see counts and missing labels.
         Specify column names only when needed. No message text is returned."""
-        result = call(workflow.preview, source, text_column, label_column)
+        result = call(workflow.preview, source, text_column, label_column, review_scope)
         if not source or source in (sources.HISTORY, sources.INBOX):
             return result
         return _private_summary(result)
@@ -99,7 +102,9 @@ def create_server(ws: Workspace) -> MCPServer:
     def add_examples(name: str, examples: list[Example]) -> dict:
         """Append 1–50 real, explicitly user-provided text/label pairs already in chat to a
         local lesson. Never generate examples yourself. For private rows use prepare_review."""
-        return call(sources.add_examples, name, [item.model_dump() for item in examples])
+        return _private_summary(
+            call(sources.add_examples, name, [item.model_dump() for item in examples])
+        )
 
     @server.tool(structured_output=True, annotations=WRITE)
     def prepare_review(
@@ -108,11 +113,21 @@ def create_server(ws: Workspace) -> MCPServer:
         count: int = 12,
         text_column: str | None = None,
         label_column: str | None = None,
+        review_scope: str | None = None,
     ) -> dict:
-        """Write a local CSV with up to 50 rows for human review. Ask the person to open it
+        """Use a different review_scope for different decisions on the same text.
+        Write a local CSV with up to 50 rows for human review. Ask the person to open it
         locally and fill decision cells for import_review or reply with row numbers and categories.
         Do not read the CSV into chat."""
-        return call(sources.prepare_review, source, categories, count, text_column, label_column)
+        return call(
+            sources.prepare_review,
+            source,
+            categories,
+            count,
+            text_column,
+            label_column,
+            review_scope,
+        )
 
     @server.tool(structured_output=True, annotations=WRITE)
     def confirm_labels(review_id: str, decisions: dict[str, str]) -> dict:
@@ -182,11 +197,13 @@ def create_server(ws: Workspace) -> MCPServer:
         label_column: str | None = None,
         backend: workflow.Backend = "auto",
         epochs: int = 1,
+        review_scope: str | None = None,
     ) -> dict:
         """Learn from verified labels, validate, then test. Save only a passing model.
         min_f1 is minimum macro F1 (0 to 1). Default auto compares compact text models.
         With approval use system1 for supervised Laya, or vision for SmolVLM LoRA (1–10
-        epochs) using approved PNG/JPEG paths in text_column. Both require optional setup."""
+        epochs) using approved PNG/JPEG paths in text_column. Both require optional setup.
+        Only with confirmation, pass the review_scope returned for scoped text decisions."""
         result = call(
             workflow.fit_and_evaluate,
             name,
@@ -197,6 +214,7 @@ def create_server(ws: Workspace) -> MCPServer:
             label_column,
             backend,
             epochs,
+            review_scope,
         )
         return result if source == sources.HISTORY else _private_summary(result)
 

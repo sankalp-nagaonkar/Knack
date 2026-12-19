@@ -1,0 +1,113 @@
+"""Exercise real SDK transports in new processes, not Python tool callbacks."""
+
+import asyncio
+import json
+import os
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+@asynccontextmanager
+async def connect(root: Path):
+    env = {"KNACK_WORKSPACE": str(root)}
+    command = sys.executable
+    args = ["-m", "knack.server"]
+    if folder := os.environ.get("KNACK_TEST_BUNDLE_ROOT"):
+        # Use only with our own freshly unpacked, trusted build.
+        manifest = json.loads((Path(folder) / "manifest.json").read_text())
+        config = manifest["server"]["mcp_config"]
+        command = config["command"]
+        assert command == "uv"
+        args = [arg.replace("${__dirname}", folder) for arg in config["args"]]
+        assert config["env"]["KNACK_WORKSPACE"] == "${user_config.workspace}"
+        for key in ("UV_CACHE_DIR", "UV_OFFLINE", "UV_PYTHON_INSTALL_DIR"):
+            if key in os.environ:
+                env[key] = os.environ[key]
+    params = StdioServerParameters(command=command, args=args, env=env, cwd=root)
+    async with (
+        stdio_client(params) as (read, write),
+        ClientSession(read, write, read_timeout_seconds=90) as session,
+    ):
+        hello = await session.initialize()
+        assert hello.server_info.name == "knack"
+        assert "never invent" in hello.instructions
+        yield session
+
+
+async def call(session, tool, **kwargs):
+    reply = await session.call_tool(tool, kwargs)
+    assert not reply.is_error, reply.content
+    assert isinstance(reply.structured_content, dict)
+    assert "CONFIDENTIAL" not in reply.model_dump_json()
+    return reply.structured_content
+
+
+def test_stdio_train_stop_restart_sort(tmp_path):
+    folder = tmp_path / "My private folder"
+    folder.mkdir()
+    original = b"message\nCONFIDENTIAL where is my card?\nCONFIDENTIAL reset my pin\n???\n"
+    (folder / "mail.csv").write_bytes(original)
+
+    async def exercise():
+        async with connect(folder) as client:
+            exposed = {tool.name: tool for tool in (await client.list_tools()).tools}
+            assert set(exposed) == {
+                "preview",
+                "try_knack",
+                "prepare_review",
+                "confirm_labels",
+                "add_examples",
+                "fit_and_evaluate",
+                "list_models",
+                "run_saved",
+            }
+            for name, tool in exposed.items():
+                assert "workspace" not in tool.input_schema["properties"]
+                assert tool.annotations.read_only_hint == (name in ("preview", "list_models"))
+                assert not tool.annotations.open_world_hint
+            assert (await call(client, "preview"))["sources"] == ["mail.csv"]
+            preview = await call(client, "preview", source="demo:history")
+            assert preview["rows"] == 443
+            trained = await call(
+                client,
+                "fit_and_evaluate",
+                name="My cards",
+                task="Sort card messages",
+                source="demo:history",
+            )
+            assert trained["status"] == "saved"
+        async with connect(folder) as other:
+            models = await call(other, "list_models")
+            assert models["models"][0]["version"] == trained["version"]
+            result = await call(other, "run_saved", name="my-cards", source="mail.csv")
+            assert result["rows"] == 3 and result["needs_review"] >= 1
+            assert (folder / result["file"]).exists()
+            assert (folder / "mail.csv").read_bytes() == original
+            blocked = await other.call_tool("preview", {"source": "../CONFIDENTIAL.csv"})
+            assert blocked.is_error
+            assert "CONFIDENTIAL" not in blocked.model_dump_json()
+            assert str(folder) not in blocked.model_dump_json()
+            sheet = await call(other, "prepare_review", source="mail.csv", categories=["A", "B"])
+            reviewed = await call(
+                other,
+                "confirm_labels",
+                review_id=sheet["review_id"],
+                decisions={"1": "A", "2": "B"},
+            )
+            assert reviewed["human_reviewed"] == 2
+            lesson = await call(
+                other,
+                "add_examples",
+                name="chat",
+                examples=[{"text": "CONFIDENTIAL", "label": "A"}],
+            )
+            assert lesson["ready_to_try"] is False
+            demo = await call(other, "try_knack")
+            assert demo["training"]["status"] == "saved"
+            assert demo["batch"]["rows"] == 12
+
+    asyncio.run(exercise())

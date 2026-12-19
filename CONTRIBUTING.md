@@ -15,7 +15,14 @@ uv sync --locked --extra tuiml
 .venv/bin/pytest -q
 ```
 
-The first run should skip only optional TuiML tests. The extra installs larger numerical libraries. Release checks include a real MCP session, standalone model prediction and the [packaged demo](docs/release.md). No cloud account, API calls or client configuration changes are required for the suite.
+The minimal run skips optional TuiML, System 1 and vision tests. Use Node on PATH for the JavaScript parity tests. Check the optional CPU workflows in a **separate environment** when changing training or model I/O. Only provision it after approving the much larger library install:
+
+```sh
+UV_PROJECT_ENVIRONMENT=.venv-all uv sync --locked --all-extras
+HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false .venv-all/bin/python -m pytest -q
+```
+
+The optional tests generate tiny local checkpoints. No public weight download, cloud account, provider call or user configuration change is required. Do not infer pretrained quality from them. Release checks include real stdio sessions, standalone prediction, Chrome and the [packaged demo](docs/release.md).
 
 ## Pull requests
 

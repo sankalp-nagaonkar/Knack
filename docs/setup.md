@@ -21,7 +21,7 @@ This is an **experimental unsigned extension**, not a listing in the Claude dire
 3. Review the permissions and choose an empty **Knack folder**. Enabling Knack permits reading supported files in that folder and its subfolders and writing results there. On first setup uv may fetch Python and packages, not model weights.
 4. Start a chat. Ask **“Use Knack's public sample. What did it learn and what should I review?”** Approve the tool only if the action matches.
 
-If tools don't appear, check the folder, restart Desktop and check the extension logs for runtime support. The packaged launch command, clean dependency provisioning, stdio and restart are tested. **Installation through Claude's actual UI has not been verified.** Use the offline demo if your version lacks uv support.
+If tools don't appear, check the folder, restart Desktop and check the extension logs for runtime support. In clean local tests the packaged command provisioned Python and the locked packages with uv 0.14.0 and restarted offline. With uv 0.8.16, a cold Python download timed out; a preinstalled 3.12 worked. If your client can't provision Python, use the browser sample or a trusted local install rather than disabling security controls. **Installation through Claude's actual UI has not been verified.** Use the offline demo if your version lacks uv support.
 
 ## Codex
 

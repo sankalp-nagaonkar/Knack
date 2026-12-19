@@ -1,9 +1,10 @@
 # Local workspace files
 
 Choose an existing folder for Knack to use. Refer to files inside it by relative names
-such as `support/week1/history.csv`, using `/` between folders. A workspace needs a
-physical directory path: symbolic links, including in the chosen folder path, are not
-followed. This workspace implementation requires POSIX no-follow directory operations;
+such as `support/week1/history.csv`, using `/` between folders. Names with nonprintable
+characters, such as newlines or terminal escapes, are rejected and not listed.
+A workspace needs a physical directory path: symbolic links, including in the chosen
+folder path, are not followed. This workspace implementation requires POSIX no-follow directory operations;
 it fails closed on platforms that lack them. Use a folder you control rather than one
 being changed by other users or processes while Knack is running.
 
@@ -51,4 +52,3 @@ and 16 relative path components. CSV and TSV fields are also subject to Python's
 field-size limit (128 Ki characters by default). Discovery does not descend past the
 path-depth limit and fails rather than returning a partial list if it scans over 10,000
 entries or finds more than 1,000 inputs. `children()` checks at most 10,000 entries.
-EOF

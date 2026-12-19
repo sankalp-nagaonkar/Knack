@@ -153,6 +153,30 @@ def test_rejects_unsafe_relative_paths(tmp_path: Path, name: str) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize("prefix", ["line\nbreak", "tab\tkey", "\x1b[31mcolor", "\u202ereversed"])
+def test_nonprintable_paths_are_rejected_and_not_listed(tmp_path: Path, prefix: str) -> None:
+    workspace = Workspace(tmp_path)
+    name = f"{prefix}.txt"
+    (tmp_path / name).write_text("not discoverable", encoding="utf-8")
+    (tmp_path / prefix).mkdir()
+    (tmp_path / prefix / "nested.txt").touch()
+    workspace.save("世界.txt", b"visible")
+    workspace.save(".knack/models/valid/model.json", b"model")
+    (tmp_path / ".knack" / "models" / prefix).mkdir()
+
+    assert workspace.discover() == ["世界.txt"]
+    assert workspace.children(".knack/models") == ["valid"]
+    for operation in (
+        lambda: workspace.read(name),
+        lambda: workspace.load(f"{prefix}/nested.txt"),
+        lambda: workspace.save(f"{prefix}/new.txt", b"data"),
+        lambda: workspace.children(f".knack/models/{prefix}"),
+    ):
+        with pytest.raises(KnackError, match="printable relative name") as caught:
+            operation()
+        assert prefix not in str(caught.value)
+
+
 def test_requires_existing_unlinked_root(tmp_path: Path) -> None:
     for bad_root in (
         tmp_path / "missing",

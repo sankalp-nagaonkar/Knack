@@ -30,13 +30,9 @@ def _private(part: str) -> bool:
 
 
 def _addressable(part: str) -> bool:
-    if part in {"", ".", ".."} or any(char in part for char in "\\:\0"):
-        return False
-    try:
-        part.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
+    return (
+        part not in {"", ".", ".."} and part.isprintable() and "\\" not in part and ":" not in part
+    )
 
 
 def _parts(name: str) -> list[str]:
@@ -44,7 +40,7 @@ def _parts(name: str) -> list[str]:
         raise KnackError("Use a relative name inside the workspace.")
     parts = name.split("/")
     if not all(map(_addressable, parts)):
-        raise KnackError("Use a relative name inside the workspace without dot or parent steps.")
+        raise KnackError("Use a printable relative name without dot or parent steps.")
     if len(parts) > _MAX_DEPTH:
         raise KnackError("The workspace name has too many folder levels.")
     return parts

@@ -48,13 +48,13 @@ def create_server(ws: Workspace) -> MCPServer:
                 "Knack couldn't finish locally. Check your folder, files and saved version."
             ) from None
 
-    @server.tool(annotations=WRITE)
+    @server.tool(structured_output=True, annotations=WRITE)
     def try_knack() -> dict:
         """Train card-mail on the bundled three-category public sample, then sort a new
         illustrative inbox. Writes new private model and CSV files. No personal inputs."""
         return call(workflow.demo)
 
-    @server.tool(annotations=READ)
+    @server.tool(structured_output=True, annotations=READ)
     def preview(
         source: str | None = None, text_column: str | None = None, label_column: str | None = None
     ) -> dict:
@@ -63,13 +63,13 @@ def create_server(ws: Workspace) -> MCPServer:
         Specify column names only when needed. No message text is returned."""
         return call(workflow.preview, source, text_column, label_column)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(structured_output=True, annotations=WRITE)
     def add_examples(name: str, examples: list[Example]) -> dict:
         """Append 1–50 real, explicitly user-provided text/label pairs already in chat to a
         local lesson. Never generate examples yourself. For private rows use prepare_review."""
         return call(sources.add_examples, name, [item.model_dump() for item in examples])
 
-    @server.tool(annotations=WRITE)
+    @server.tool(structured_output=True, annotations=WRITE)
     def prepare_review(
         source: str,
         categories: list[str],
@@ -81,13 +81,13 @@ def create_server(ws: Workspace) -> MCPServer:
         locally and respond with row numbers and categories. Do not read the CSV into chat."""
         return call(sources.prepare_review, source, categories, count, text_column, label_column)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(structured_output=True, annotations=WRITE)
     def confirm_labels(review_id: str, decisions: dict[str, str]) -> dict:
         """Record only the user's explicit decisions for this review, e.g. {"12":"Delivery"}.
         No guesses. Skipped items remain unchanged. Never edits the input file."""
         return call(sources.confirm_labels, review_id, decisions)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(structured_output=True, annotations=WRITE)
     def fit_and_evaluate(
         name: str,
         task: str,
@@ -103,12 +103,12 @@ def create_server(ws: Workspace) -> MCPServer:
             workflow.fit_and_evaluate, name, task, source, min_f1, text_column, label_column
         )
 
-    @server.tool(annotations=READ)
+    @server.tool(structured_output=True, annotations=READ)
     def list_models(name: str | None = None) -> dict:
         """Find the latest model for each name, or list versions for a single name."""
         return call(workflow.list_models, name)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(structured_output=True, annotations=WRITE)
     def run_saved(
         name: str, source: str, version: str | None = None, text_column: str | None = None
     ) -> dict:

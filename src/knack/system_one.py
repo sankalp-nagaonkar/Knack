@@ -150,17 +150,18 @@ def decide(
     base, spec, version = _task(ws, key, task, criteria)
     # Evaluate only an independently supplied, already labeled snapshot. Never
     # compare against decisions gathered from a different guided or text review.
-    data = sources.resolve(ws, source, text_column, label_column, include_reviews=False)
+    data = sources.resolve(ws, source, text_column, label_column)
     options = spec["criteria"]
     if len(data.rows) > 500:
         raise KnackError("Use up to 500 messages for each frozen System 1 decision batch.")
     if evaluate:
         if any(label not in options for _, label in data.rows):
             raise KnackError("Provide a verified label from the task for every evaluation row.")
-        grouped, _ = learning._prepare(data.rows)
-        if not set(options).difference({_OTHER}).issubset(grouped):
+        # This is evaluation, not training: require coverage, not ten examples per label.
+        observed = {label for _, label in data.rows}
+        if not set(options).difference({_OTHER}).issubset(observed):
             raise KnackError("Include genuine examples for every choice when checking quality.")
-        if sum(map(len, grouped.values())) != len(data.rows):
+        if len({learning.normalized_key(text) for text, _ in data.rows}) != len(data.rows):
             raise KnackError("Remove duplicate messages before checking a frozen System 1 task.")
     start = perf_counter()
     scores = _score(base, spec["task"], options, [text for text, _ in data.rows])
@@ -177,12 +178,14 @@ def decide(
     ]
     evidence = {}
     if evaluate:
-        test = learning.metrics(sorted(grouped), data.rows, decisions, perf_counter() - start)
+        test = learning.metrics(sorted(observed), data.rows, decisions, perf_counter() - start)
         evidence = {
+            "evaluated": len(data.rows),
+            "note": "Scores describe only this file. A few examples cannot establish reliability.",
             "test": {
                 k: test[k]
                 for k in ("accuracy", "macro_f1", "review_rate", "auto_sorted", "auto_errors")
-            }
+            },
         }
     path = f"{sources.RESULTS}/decisions-{key}-{sources.stamp()}.csv"
     ws.save(

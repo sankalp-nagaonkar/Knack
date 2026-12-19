@@ -162,7 +162,13 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             )
             evidence = await call(other, "assess_saved", name="shop", source="fresh.csv")
             assert evidence["tested"] == 2 and "mistakes" not in evidence["test"]
-            sheet = await call(other, "prepare_review", source="mail.csv", categories=["A", "B"])
+            sheet = await call(
+                other,
+                "prepare_review",
+                source="mail.csv",
+                categories=["A", "B"],
+                review_scope=sheet["review_scope"],
+            )
             path = folder / sheet["file"]
             path.write_text(
                 path.read_text().replace(",," + sheet["review_id"], ",A," + sheet["review_id"])

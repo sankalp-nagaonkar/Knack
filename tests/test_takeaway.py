@@ -112,9 +112,26 @@ def test_corrections_are_bound_to_columns_headers_and_decision_scope(tmp_path):
     sources.confirm_labels(
         ws, sheet["review_id"], {str(i): "Hat" if i <= 15 else "Book" for i in range(1, 31)}
     )
-    assert workflow.preview(ws, path.name, label_column="topic")["human_reviewed"] == 30
+    scope = sheet["review_scope"]
+    assert (
+        workflow.preview(ws, path.name, label_column="topic", review_scope=scope)["human_reviewed"]
+        == 30
+    )
+    fresh = sources.prepare_review(ws, path.name, ["Hat", "Book"], 30, label_column="topic")
+    assert fresh["review_scope"] != scope
+    assert not workflow.preview(
+        ws, path.name, label_column="topic", review_scope=fresh["review_scope"]
+    )["human_reviewed"]
+    assert (
+        workflow.fit_and_evaluate(ws, "other", "Other task", path.name, label_column="topic")[
+            "status"
+        ]
+        == "more_labels_needed"
+    )
     for col in ("urgency", None):
-        result = workflow.fit_and_evaluate(ws, "wrong", "Urgent?", path.name, label_column=col)
+        result = workflow.fit_and_evaluate(
+            ws, "wrong", "Urgent?", path.name, label_column=col, review_scope=scope
+        )
         assert result["status"] == "more_labels_needed" and result["human_reviewed"] == 0
     assert (
         workflow.preview(ws, path.name, label_column="topic", review_scope="different")[
@@ -123,7 +140,10 @@ def test_corrections_are_bound_to_columns_headers_and_decision_scope(tmp_path):
         == 0
     )
     path.write_text(path.read_text().replace("message,", "body,"))
-    assert workflow.preview(ws, path.name, label_column="topic")["human_reviewed"] == 0
+    assert (
+        workflow.preview(ws, path.name, label_column="topic", review_scope=scope)["human_reviewed"]
+        == 0
+    )
 
 
 def test_no_text_decisions_or_lesson_paths_can_drive_vision(tmp_path):
@@ -139,8 +159,9 @@ def test_no_text_decisions_or_lesson_paths_can_drive_vision(tmp_path):
     assert workflow.fit_and_evaluate(ws, **args)["unlabeled"] == 1
     sheet = sources.prepare_review(ws, "manifest.csv", ["Red", "Blue"], text_column="image")
     sources.confirm_labels(ws, sheet["review_id"], {"1": "Red"})
-    with pytest.raises(KnackError, match="cannot verify images"):
-        workflow.fit_and_evaluate(ws, **args)
+    assert workflow.fit_and_evaluate(ws, **args)["unlabeled"] == 1
+    with pytest.raises(KnackError, match="not a lesson or text review"):
+        workflow.fit_and_evaluate(ws, review_scope=sheet["review_scope"], **args)
     with pytest.raises(KnackError, match="local file"):
         workflow._data(ws, "vision", "lesson:hidden", None)
 
@@ -188,10 +209,28 @@ def test_cli_review_import_and_restart(tmp_path):
     with file.open("w", newline="") as stream:
         csv.writer(stream).writerows(rows)
     assert run("import-review", sheet["review_id"])["human_reviewed"] == 28
-    saved = run("train", "colors", path.name, "--task", "What color?", "--backend", "builtin")
+    assert run("preview", path.name)["human_reviewed"] == 0
+    saved = run(
+        "train",
+        "colors",
+        path.name,
+        "--task",
+        "What color?",
+        "--backend",
+        "builtin",
+        "--review-scope",
+        sheet["review_scope"],
+    )
     assert saved["status"] == "saved" and path.read_text() == original
     (tmp_path / "other.csv").write_text("message,label\nred box,red\nblue ribbon,blue\n")
     assert run("assess", "colors", "other.csv")["tested"] == 2
+    (tmp_path / "more.txt").write_text("blue pencil\nred sleeve\n")
+    check = run("review", "more.txt", "blue", "red")
+    sources.confirm_labels(Workspace(tmp_path), check["review_id"], {"1": "blue", "2": "red"})
+    assert "fresh labeled" in run("assess", "colors", "more.txt", success=False)
+    assert (
+        run("assess", "colors", "more.txt", "--review-scope", check["review_scope"])["tested"] == 2
+    )
     assert run("run", "colors", "other.csv")["rows"] == 2
     assert run("skills", "gpu memory")["skills"][0]["name"] == "hf-mem"
     assert "approve-download" in run("fetch", "laya", "not-approved", success=False)

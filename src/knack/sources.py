@@ -142,7 +142,8 @@ class Data:
             "human_reviewed": self.confirmed,
             **({"review_scope": self.review_scope} if self.review_scope else {}),
             **result,
-            "next": advice,
+            "next": advice
+            + (" Reuse this review_scope only for the same decision." if self.review_scope else ""),
         }
 
 
@@ -183,7 +184,6 @@ def resolve(
     label_column: str | None = None,
     *,
     review_scope: str | None = None,
-    include_reviews: bool = True,
 ) -> Data:
     snapshot = None
     if review_scope is not None:
@@ -215,7 +215,8 @@ def resolve(
     fingerprint = hashlib.sha256(
         encode([source, snapshot, text_column, label_column, review_scope, rows])
     ).hexdigest()
-    if source in (HISTORY, INBOX) or not include_reviews:
+    # A plain read is always the original input, never an implicit decision log.
+    if review_scope is None:
         return Data(source, rows, fingerprint, 0, provenance)
     path = f".knack/labels/{fingerprint}"
     versions = {}
@@ -268,6 +269,8 @@ def prepare_review(
     options = list(dict.fromkeys(category(c) for c in categories))
     if not 2 <= len(options) <= MAX_LABELS:
         raise KnackError("Choose between 2 and 100 distinct categories.")
+    if review_scope is None:
+        review_scope = stamp()
     data = resolve(ws, source, text_column, label_column, review_scope=review_scope)
     if not set(summary(data.rows)["labels"]).issubset(options):
         raise KnackError("Include every existing category when requesting a review.")
@@ -338,12 +341,14 @@ def write_review(
 
 
 def _review_data(ws: Workspace, sheet: dict) -> Data:
+    if not sheet.get("review_scope"):
+        raise KnackError("This older sheet has no decision scope. Prepare a new sheet.")
     data = resolve(
         ws,
         sheet["source"],
         sheet["text_column"],
         sheet["label_column"],
-        review_scope=sheet.get("review_scope"),
+        review_scope=sheet["review_scope"],
     )
     if data.fingerprint != sheet["fingerprint"]:
         raise KnackError("The input changed. Prepare a new sheet so the row numbers match.")

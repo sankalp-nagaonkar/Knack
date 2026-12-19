@@ -62,10 +62,10 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("source")
     review.add_argument("categories", nargs="+")
     review.add_argument("--count", type=int, default=12)
-    for command in (train, preview, review):
+    for command in (train, preview, review, assess):
         command.add_argument(
             "--review-scope",
-            help="separate text decisions by task; reuse the scope from guided-review",
+            help="use the review_scope from review or guided-review for this decision",
         )
     sub.add_parser("import-review", help="read only your filled decision cells").add_argument(
         "review_id"
@@ -198,6 +198,11 @@ def main() -> int:
             result["next"] = (
                 "Open the review file relative to your workspace. Fill only decision cells and "
                 f"save in place. Then use import-review {result['review_id']} in the same workspace."
+            )
+        if action in ("review", "guided-review", "import-review"):
+            result["next"] += (
+                f" For this decision, use --review-scope {result['review_scope']} "
+                "on subsequent review, preview, train or assess commands."
             )
         training = result.get("training", result)
         if training.get("status") == "saved":

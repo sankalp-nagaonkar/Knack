@@ -61,6 +61,16 @@ def test_frozen_decision_policy_and_blind_review(tmp_path, monkeypatch):
     )
     with pytest.raises(KnackError, match="verified label"):
         system_one.decide(ws, "mail", "incoming.txt", evaluate=True)
+    ws.save("checked.csv", b"message,label\ncard,Invoice\nPIN,PIN\n")
+    checked = system_one.decide(ws, "mail", "checked.csv", evaluate=True)
+    assert checked["test"]["accuracy"] == 0.5 and checked["evaluated"] == 2
+    assert "Invoice" not in json.dumps(checked)
+    ws.save("dup.csv", b"message,label\ncard,Invoice\nCARD!,PIN\n")
+    with pytest.raises(KnackError, match="duplicate"):
+        system_one.decide(ws, "mail", "dup.csv", evaluate=True)
+    ws.save("missing.csv", b"message,label\ncard,Invoice\n")
+    with pytest.raises(KnackError, match="every choice"):
+        system_one.decide(ws, "mail", "missing.csv", evaluate=True)
     another = system_one.review(
         ws, "mail", "incoming.txt", "Another decision", {"PIN": "code", "Invoice": "bill"}
     )

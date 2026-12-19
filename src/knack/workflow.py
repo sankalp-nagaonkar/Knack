@@ -116,12 +116,7 @@ def _data(ws, recipe, source, text_column, label_column=None, review_scope=None)
         source in (HISTORY, INBOX) or source.startswith("lesson:") or review_scope
     ):
         raise KnackError("Use an approved local file of image paths, not a lesson or text review.")
-    data = resolve(ws, source, text_column, label_column, review_scope=review_scope)
-    if recipe == "vision" and data.confirmed:
-        raise KnackError(
-            "Text sheet decisions cannot verify images. Use a fresh labeled image table."
-        )
-    return data
+    return resolve(ws, source, text_column, label_column, review_scope=review_scope)
 
 
 def fit_and_evaluate(
@@ -191,6 +186,8 @@ def fit_and_evaluate(
         "evaluation": report,
     }
     if source == HISTORY:
+        if report["test"]:
+            result["test"]["mistakes"] = report["test"]["mistakes"]
         card["data_credit"] = json.loads(
             files("knack").joinpath("samples", "source.json").read_text(encoding="utf-8")
         )
@@ -325,6 +322,7 @@ def assess_saved(
     version: str | None = None,
     text_column: str | None = None,
     label_column: str | None = None,
+    review_scope: str | None = None,
 ) -> dict:
     """Evaluate frozen weights only on labeled inputs absent during fitting."""
     key = slug(name)
@@ -335,7 +333,7 @@ def assess_saved(
     if _sha(index) != receipt["index_sha256"]:
         raise KnackError("The assessment index changed. Restore this version's original index.")
     recipe = receipt["recipe"]
-    data = _data(ws, recipe, source, text_column, label_column)
+    data = _data(ws, recipe, source, text_column, label_column, review_scope)
     batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
     rows, counts = assessment.fresh_rows(config["labels"], index, batch.rows)
     start = perf_counter()
@@ -350,6 +348,8 @@ def assess_saved(
                 "name": key,
                 "version": version,
                 "source": source,
+                "review_scope": review_scope,
+                "human_reviewed": data.confirmed,
                 "provenance": data.provenance,
                 "files_sha256": receipt["files"],
                 **evidence,

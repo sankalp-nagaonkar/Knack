@@ -13,6 +13,7 @@ from importlib.resources import files
 
 from .errors import KnackError
 from .files import Workspace, csv_bytes
+from .learning import normalized_key
 
 HISTORY = "demo:history"
 INBOX = "demo:inbox"
@@ -71,7 +72,7 @@ def summary(rows: list[tuple[str, str | None]]) -> dict:
     if len(counts) > MAX_LABELS:
         raise KnackError("Found over 100 categories. Check your label column or narrow the task.")
     distinct = Counter(
-        label for _, label in {(text.casefold().strip(), lab) for text, lab in rows} if label
+        label for _, label in {(normalized_key(text), lab) for text, lab in rows if lab}
     )
     missing = {
         label: MIN_PER_LABEL - distinct[label]
@@ -119,7 +120,9 @@ class Data:
 
     def preview(self) -> dict:
         result = summary(self.rows)
-        if result["ready_to_try"]:
+        if self.source == INBOX:
+            advice = "Use this illustrative inbox with run_saved. It has no ground truth."
+        elif result["ready_to_try"]:
             advice = "Check that the labels are real past decisions, then fit and evaluate."
         elif result["unlabeled"]:
             advice = "Prepare a private review sheet. Ask the person to choose each category."
@@ -179,9 +182,11 @@ def resolve(
         provenance = "User-provided examples from chat"
     else:
         rows = ws.read(source, text_column=text_column, label_column=label_column)
-        provenance = "Labels supplied in a local file"
+        provenance = "Local file; only supplied labels and confirmed decisions count"
     if not rows:
         raise KnackError("No messages yet. Choose another source or add real examples.")
+    if any(len(text) > 16384 for text, _ in rows):
+        raise KnackError("Use short messages of at most 16,384 characters each.")
     fingerprint = hashlib.sha256(encode([source, rows])).hexdigest()
     path = f".knack/labels/{fingerprint}"
     confirmed = set()
@@ -205,6 +210,8 @@ def prepare_review(
     label_column: str | None = None,
 ) -> dict:
     """Choose a mix of uncertain and random items locally. Hints are never labels."""
+    if source in (HISTORY, INBOX) or source.startswith("lesson:"):
+        raise KnackError("Review sheets are for your own local files. Choose a file to review.")
     if not 1 <= count <= 50:
         raise KnackError("Choose between 1 and 50 items to review.")
     options = list(dict.fromkeys(category(c) for c in categories))
@@ -215,7 +222,7 @@ def prepare_review(
         raise KnackError("Include every existing category when requesting a review.")
     pending = [i for i, (_, label) in enumerate(data.rows) if not label]
     pool = pending or list(range(len(data.rows)))
-    rng = random.Random(data.fingerprint + str(data.confirmed))
+    rng = random.SystemRandom()
     rng.shuffle(pool)
     terms = [set(re.findall(r"\w+", label.casefold())) for label in options]
 

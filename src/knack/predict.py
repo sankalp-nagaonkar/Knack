@@ -70,12 +70,24 @@ def predict(model: dict, text: str) -> dict:
     labels, mode, bias, weights = _model_parts(model)
     n = len(labels)
     evidence = [0.0] * n
-    for feature, count in _features(text, mode).items():
+    # High scores can come from a pile of weak words or class imbalance.
+    # Require a distinctive feature and reasonable coverage of the message.
+    features = _features(text, mode)
+    words = known = 0
+    supported = set()
+    for feature, count in features.items():
+        unigram = " " not in feature
+        words += unigram
         if feature not in weights:
             continue
         vector = weights[feature]
         if not _valid_vector(vector, n):
             raise KnackError(_INVALID_MODEL)
+        known += unigram
+        leader = max(range(n), key=vector.__getitem__)
+        alternative = max(value for i, value in enumerate(vector) if i != leader)
+        if vector[leader] - alternative >= math.log(5):
+            supported.add(leader)
         for i, weight in enumerate(vector):
             evidence[i] += weight * count
 
@@ -84,8 +96,7 @@ def predict(model: dict, text: str) -> dict:
     shifted = [math.exp(logit - logits[best]) for logit in logits]
     total = sum(shifted)
     score = 1.0 / total
-    runner_up = max(value for i, value in enumerate(shifted) if i != best) / total
-    review = max(evidence) - min(evidence) <= 1e-8 or score < 0.60 or score - runner_up < 0.15
+    review = best not in supported or 2 * known < words or score < 0.70
     return {"label": labels[best], "score": score, "review": review}
 
 

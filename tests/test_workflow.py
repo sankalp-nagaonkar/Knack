@@ -134,6 +134,19 @@ def test_lessons_without_an_input_file(tmp_path):
     assert "'=1+2" in ws.load(batch["file"]).decode()
 
 
+def test_preview_counts_normalized_labels_and_keeps_demo_unchanged(tmp_path):
+    ws = Workspace(tmp_path)
+    ws.save("history.csv", b"text,label\nHello world,a\nHELLO-world!,a\n")
+    result = workflow.preview(ws, "history.csv")
+    assert result["needed_by_label"] == {"a": 9}
+    for source in (sources.HISTORY, sources.INBOX):
+        with pytest.raises(KnackError, match="your own local files"):
+            sources.prepare_review(ws, source, ["First", "Second"])
+    ws.save("large.txt", b"x" * 16385)
+    with pytest.raises(KnackError, match="16,384"):
+        workflow.preview(ws, "large.txt")
+
+
 def test_failing_target_publishes_report_not_a_version(tmp_path):
     ws = Workspace(tmp_path)
     data = "text,label\n" + "".join(f"shared words {i},{i % 2}\n" for i in range(50))

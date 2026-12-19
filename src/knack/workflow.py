@@ -88,7 +88,10 @@ def _evidence(report: dict) -> dict:
         "candidates": len(report["candidates"]),
     }
     if test is not None:
-        result["test"] = {key: test[key] for key in ("accuracy", "macro_f1", "review_rate")}
+        result["test"] = {
+            key: test[key]
+            for key in ("accuracy", "macro_f1", "review_rate", "auto_errors", "auto_sorted")
+        }
         if len(test["per_label"]) <= 10:
             result["test"]["per_label"] = test["per_label"]
     return result

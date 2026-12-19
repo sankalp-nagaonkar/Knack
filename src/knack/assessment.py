@@ -64,10 +64,11 @@ def _read_index(index: bytes) -> set[bytes]:
     return keys
 
 
-def assess(model: dict, index: bytes, rows: list[tuple[str, str | None]]) -> dict:
-    """Evaluate unique unseen labeled rows without fitting or updating the model."""
+def fresh_rows(
+    labels: list[str], index: bytes, rows: list[tuple[str, str | None]]
+) -> tuple[list[tuple[str, str]], dict]:
+    """Select unique unseen labeled rows without fitting or updating the model."""
     fitted_keys = _read_index(index)
-    labels, *_ = _model_parts(model)
     known = set(labels)
     if not isinstance(rows, list):
         raise KnackError("Provide a list of assessment rows.")
@@ -98,14 +99,25 @@ def assess(model: dict, index: bytes, rows: list[tuple[str, str | None]]) -> dic
         raise KnackError("Provide fresh labeled messages not used during fitting.")
     if coverage != known:
         raise KnackError("Provide at least one unseen labeled message for every model category.")
-    test = _evaluate(model, tests)
-    auto_sorted = test["auto_sorted"]
-    return {
-        "test": test,
+    return tests, {
         "rows": len(rows),
         "tested": len(tests),
         "duplicates": duplicates,
         "seen": seen,
         "unlabeled": unlabeled,
+    }
+
+
+def summary(counts: dict, test: dict) -> dict:
+    auto_sorted = test["auto_sorted"]
+    return {
+        **counts,
+        "test": test,
         "auto_accuracy": (auto_sorted - test["auto_errors"]) / auto_sorted if auto_sorted else None,
     }
+
+
+def assess(model: dict, index: bytes, rows: list[tuple[str, str | None]]) -> dict:
+    labels, *_ = _model_parts(model)
+    tests, counts = fresh_rows(labels, index, rows)
+    return summary(counts, _evaluate(model, tests))

@@ -231,6 +231,17 @@ class Workspace:
                 result.append(record)
             return result
 
+    def read_image(self, name: str) -> bytes:
+        """Read only a visible image selected by an approved local manifest."""
+        parts = _parts(name)
+        if any(_private(part) for part in parts) or Path(parts[-1]).suffix.lower() not in {
+            ".jpg",
+            ".jpeg",
+            ".png",
+        }:
+            raise KnackError("Use visible PNG or JPEG inputs inside the chosen folder.")
+        return self._read_bytes(parts, _INPUT_BYTES)
+
     def load(self, name: str) -> bytes:
         """Read a private artifact or other file by its relative name."""
         return self._read_bytes(_parts(name), _ARTIFACT_BYTES)

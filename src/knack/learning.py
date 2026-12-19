@@ -147,22 +147,28 @@ def _tuiml(
 
 
 def _evaluate(model: dict, rows: list[tuple[str, str]]) -> dict:
+    start = perf_counter()
+    decisions = [predict(model, text) for text, _ in rows]
+    return metrics(model["labels"], rows, decisions, perf_counter() - start)
+
+
+def metrics(
+    labels: list[str], rows: list[tuple[str, str]], decisions: list[dict], elapsed: float
+) -> dict:
+    """Compare frozen decisions on a partition with every category represented."""
     confusion: dict[str, Counter[str]] = defaultdict(Counter)
     predictions: Counter[str] = Counter()
     reviews: Counter[str] = Counter()
     auto_errors = 0
-    start = perf_counter()
-    for text, actual in rows:
-        decision = predict(model, text)
+    for (_, actual), decision in zip(rows, decisions, strict=True):
         guess = decision["label"]
         predictions[guess] += 1
         confusion[actual][guess] += 1
         reviews[actual] += decision["review"]
         auto_errors += not decision["review"] and guess != actual
-    elapsed = perf_counter() - start
     per_label = {}
     mistakes = []
-    for label in model["labels"]:
+    for label in labels:
         counts = confusion[label]
         support = counts.total()
         correct = counts[label]

@@ -263,6 +263,19 @@ def prepare_review(
     chosen.extend(
         sorted(pool[random_count:], key=lambda i: not uncertain(i))[: count - random_count]
     )
+    return write_review(ws, data, options, chosen, text_column, label_column)
+
+
+def write_review(
+    ws: Workspace,
+    data: Data,
+    options: list[str],
+    chosen: list[int],
+    text_column: str | None,
+    label_column: str | None,
+) -> dict:
+    """Write a blind decision sheet, independent of the sampling strategy."""
+    source = data.source
     review = stamp()
     sheet = f"{RESULTS}/review-{review}.csv"
     ids = [str(i + 1) for i in chosen]

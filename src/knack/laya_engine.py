@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import subprocess
 import sys
 from importlib.util import find_spec
@@ -90,20 +91,28 @@ def _agent_config(labels: list[str]) -> dict:
 
 
 def _worker(action: str, root: Path, payload: dict) -> dict | list:
-    if find_spec("laya") is None:
+    if find_spec("laya") is None or not Path(__file__).is_file():
         raise KnackError("Laya is unavailable. Use an environment with the optional Laya runtime.")
     # Laya's trainer unconditionally prints and calls torch.manual_seed. A short-lived
     # subprocess keeps its output, RNG, and thread settings out of the caller's process.
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "knack.laya_engine", action, str(root)],
+            [sys.executable, "-I", "-m", "knack.laya_engine", action, str(root)],
+            cwd=root,
+            env={
+                **{k: os.environ[k] for k in ("HOME", "PATH", "LANG", "TMPDIR") if k in os.environ},
+                "HF_HUB_OFFLINE": "1",
+                "HF_HUB_DISABLE_TELEMETRY": "1",
+                "TOKENIZERS_PARALLELISM": "false",
+            },
+            timeout=600,
             input=json.dumps(payload).encode("ascii"),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             check=True,
         )
         return json.loads(result.stdout)
-    except (OSError, subprocess.CalledProcessError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError):
         message = (
             _INVALID
             if action == "predict"

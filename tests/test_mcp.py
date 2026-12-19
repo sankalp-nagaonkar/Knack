@@ -60,6 +60,12 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                 "try_knack",
                 "prepare_review",
                 "confirm_labels",
+                "import_review",
+                "local_recipes",
+                "find_hf_skills",
+                "guided_review",
+                "decide",
+                "assess_saved",
                 "add_examples",
                 "fit_and_evaluate",
                 "list_models",
@@ -67,8 +73,12 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             }
             for name, tool in exposed.items():
                 assert "workspace" not in tool.input_schema["properties"]
-                assert tool.annotations.read_only_hint == (name in ("preview", "list_models"))
+                assert tool.annotations.read_only_hint == (
+                    name in ("preview", "list_models", "find_hf_skills", "local_recipes")
+                )
                 assert not tool.annotations.open_world_hint
+            assert len((await call(client, "local_recipes"))["engines"]) == 2
+            assert len((await call(client, "find_hf_skills"))["skills"]) == 18
             assert (await call(client, "preview"))["sources"] == ["mail.csv"]
             preview = await call(client, "preview", source="demo:history")
             assert preview["rows"] == 443
@@ -130,5 +140,21 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             assert "CONFIDENTIAL" in (folder / local["report"]).read_text()
             reuse = await call(other, "run_saved", name="shop", source="history.csv")
             assert reuse["automatically_sorted"] == 30
+            assert (folder / local["browser"]).is_file()
+            (folder / "fresh.csv").write_text(
+                "message,label\nCONFIDENTIAL books extra,CONFIDENTIAL books\nclothes,CONFIDENTIAL clothes\n"
+            )
+            evidence = await call(other, "assess_saved", name="shop", source="fresh.csv")
+            assert evidence["tested"] == 2 and "mistakes" not in evidence["test"]
+            sheet = await call(other, "prepare_review", source="mail.csv", categories=["A", "B"])
+            path = folder / sheet["file"]
+            path.write_text(
+                path.read_text().replace(",," + sheet["review_id"], ",A," + sheet["review_id"])
+            )
+            receipt = await call(other, "import_review", review_id=sheet["review_id"])
+            assert receipt["human_reviewed"] == 3
+            for tool in ("guided_review", "decide"):
+                reply = await other.call_tool(tool, {"name": "new", "source": "mail.csv"})
+                assert reply.is_error and "CONFIDENTIAL" not in reply.model_dump_json()
 
     asyncio.run(exercise())

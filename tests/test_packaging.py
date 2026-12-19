@@ -47,6 +47,14 @@ def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_p
             manifest["icon"],
             "uv.lock",
             "src/knack/samples/source.json",
+            "src/knack/checkpoints.json",
+            "src/knack/web/predict.js",
+            "src/knack/web/sort.js",
+            "src/knack/web/sort.css",
+            "src/knack/web/sort.html",
+            "src/knack/vision_engine.py",
+            "src/knack/laya_engine.py",
+            "src/knack/hf_skills.py",
             "LICENSE",
             "THIRD_PARTY_NOTICES.md",
         ]:
@@ -83,6 +91,11 @@ def test_zipapp_needs_neither_installed_packages_nor_checkout(tmp_path):
     assert "run card-mail NEW_FILE" in trained["training"]["next"]
     assert "run_saved" not in trained["training"]["next"]
     assert trained["training"]["candidates"] == 2
+    assert (tmp_path / "Knack Demo" / trained["training"]["browser"]).is_file()
+    catalog = json.loads(
+        subprocess.check_output([*cmd, "skills"], cwd=tmp_path, env=env, timeout=20)
+    )
+    assert len(catalog["skills"]) == 18
     assert batch["rows"] == 12 and (tmp_path / "Knack Demo" / batch["file"]).exists()
 
 

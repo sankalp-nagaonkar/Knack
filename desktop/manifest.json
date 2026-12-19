@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "knack",
   "display_name": "Knack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Teach a small, reusable model to sort messages on your Mac.",
   "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. First setup may download Python and packages. File names, summaries and decisions you share in chat can reach your assistant.",
   "author": {
@@ -60,6 +60,30 @@
     {
       "name": "confirm_labels",
       "description": "Record decisions by row number."
+    },
+    {
+      "name": "import_review",
+      "description": "Import a person's decisions from a local review spreadsheet."
+    },
+    {
+      "name": "local_recipes",
+      "description": "Check setup for optional local engines."
+    },
+    {
+      "name": "find_hf_skills",
+      "description": "Find official Hugging Face skills offline."
+    },
+    {
+      "name": "decide",
+      "description": "Suggest choices with a locally configured Laya model."
+    },
+    {
+      "name": "guided_review",
+      "description": "Pick unlabeled messages for human review using local Laya."
+    },
+    {
+      "name": "assess_saved",
+      "description": "Evaluate without retraining on fresh verified examples."
     },
     {
       "name": "fit_and_evaluate",

@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import workflow
+from . import hf_models, hf_skills, sources, system_one, workflow
 from .errors import KnackError
 from .files import Workspace
 from .predict import predict
@@ -34,16 +34,49 @@ def _parser() -> argparse.ArgumentParser:
     train.add_argument("source")
     train.add_argument("--task", required=True)
     train.add_argument("--min-f1", type=float, default=0.8)
-    for command in (train, demo):
-        command.add_argument("--backend", choices=["auto", "builtin", "tuiml"], default="auto")
+    standard = ["auto", "builtin", "tuiml"]
+    train.add_argument("--backend", choices=[*standard, "system1", "vision"], default="auto")
+    train.add_argument("--epochs", type=int, default=1, help="vision only, 1 to 10")
+    demo.add_argument("--backend", choices=standard, default="auto")
     run = sub.add_parser("run", help="sort a new batch with a saved model")
     run.add_argument("name")
     run.add_argument("source")
     run.add_argument("--version")
-    for command in (train, run, preview):
-        command.add_argument("--text-column")
-    for command in (train, preview):
-        command.add_argument("--label-column")
+    assess = sub.add_parser("assess", help="check frozen weights on fresh verified examples")
+    assess.add_argument("name")
+    assess.add_argument("source")
+    assess.add_argument("--version")
+    review = sub.add_parser("review", help="write a private review sheet")
+    review.add_argument("source")
+    review.add_argument("categories", nargs="+")
+    review.add_argument("--count", type=int, default=12)
+    sub.add_parser("import-review", help="read only your filled decision cells").add_argument(
+        "review_id"
+    )
+    decide = sub.add_parser("decide", help="use frozen local Laya without fitting")
+    decide.add_argument("--evaluate", action="store_true")
+    guided = sub.add_parser("guided-review", help="choose rows for human review using Laya")
+    guided.add_argument("--count", type=int, default=12)
+    for command in (decide, guided):
+        command.add_argument("name")
+        command.add_argument("source")
+        command.add_argument("--task")
+        command.add_argument("--choice", action="append", nargs=2, metavar=("NAME", "DESCRIPTION"))
+    for command in (train, run, preview, assess, review, decide, guided):
+        command.add_argument("--text-column", help="message or image path column")
+        if command != run:
+            command.add_argument("--label-column")
+    sub.add_parser("recipes", help="show optional local engines and download sizes")
+    fetch = sub.add_parser("fetch", help="download a pinned public checkpoint into a new directory")
+    fetch.add_argument("engine", choices=["laya", "smolvlm"])
+    fetch.add_argument("destination", type=Path)
+    fetch.add_argument("--approve-download", dest="approved", action="store_true")
+    skills = sub.add_parser("skills", help="search the pinned Hugging Face catalog offline")
+    skills.add_argument("query", nargs="?", default="")
+    export = sub.add_parser("export-skills", help="download original skill folders for manual use")
+    export.add_argument("destination", type=Path)
+    export.add_argument("names", nargs="+")
+    export.add_argument("--approve-download", action="store_true")
     models = sub.add_parser("models", help="list saved models or versions of one model")
     models.add_argument("name", nargs="?")
     if importlib.util.find_spec("knack.server"):
@@ -63,7 +96,8 @@ def _print_demo(result: dict, root: Path) -> None:
     print(f"Saved {model['name']} ({model['model_bytes']:,} bytes).")
     print(f"\nProcessed {batch['rows']} new messages. Check {batch['needs_review']} by hand.")
     print(f"  Results: {root / batch['file']}")
-    print(f"  Model:   {root / model['folder']}\n")
+    print(f"  Model:   {root / model['folder']}")
+    print(f"  Open in a browser: {root / model['browser']}\n")
     print(result["note"])
 
 
@@ -96,6 +130,25 @@ def main() -> int:
     interactive = args.pop("interactive", False)
     if interactive and as_json:
         parser.error("Use either --json or --interactive, not both.")
+    if action in ("recipes", "skills", "fetch", "export-skills"):
+        if action == "export-skills" and not args.pop("approve_download"):
+            parser.error("Inspect the catalog first, then add --approve-download to export.")
+        operation = {
+            "recipes": hf_models.catalog,
+            "skills": hf_skills.catalog,
+            "fetch": hf_models.fetch,
+            "export-skills": hf_skills.export_skills,
+        }[action]
+        try:
+            print(json.dumps(operation(**args), ensure_ascii=False, indent=2))
+            return 0
+        except KnackError as exc:
+            print(f"Knack: {exc}", file=sys.stderr)
+            return 2
+    if choices := args.pop("choice", None):
+        if len(dict(choices)) != len(choices):
+            parser.error("Give every choice a different name.")
+        args["criteria"] = dict(choices)
     if root is None:
         if action != "demo":
             parser.error("Choose --workspace FOLDER or set KNACK_WORKSPACE.")
@@ -117,6 +170,11 @@ def main() -> int:
             "train": workflow.fit_and_evaluate,
             "run": workflow.run_saved,
             "models": workflow.list_models,
+            "assess": workflow.assess_saved,
+            "review": sources.prepare_review,
+            "import-review": sources.import_review,
+            "decide": system_one.decide,
+            "guided-review": system_one.review,
         }[action]
         result = command(ws, **args)
         training = result.get("training", result)

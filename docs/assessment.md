@@ -1,7 +1,12 @@
 # Check a saved classifier on fresh labels
 
-Use this local Python API to see how a **frozen** Knack classifier performs on new,
-human-labeled messages. It does not retrain, change thresholds, or modify the model.
+Ask “Check my saved sorter on newly-checked.csv. Don't retrain it.” The assistant calls `assess_saved`. Or use `knack --workspace work assess store newly-checked.csv`. By default this checks the latest version. Use `--version ID` for a specific one. Only pass `--review-scope SCOPE` if the confirmed text decisions in that scope apply to this same question. The local report under **Knack Results** includes per-category scores and grouped mistakes. No weights or thresholds change.
+
+This works on compact text, trained Laya and SmolVLM exports made with a private assessment index. For images use `--text-column image` and the correct local base. Matching uses dimensions and decoded RGB pixels. Older 0.1 models still run but cannot be assessed by this command without the index. The separate frozen suggestion workflow has [its own check](recipes.md#suggest-choices-without-training).
+
+## Implementation notes
+
+The workflow handles the following steps for you. For a custom Python integration with compact text models:
 
 1. When saving a fitted model, call `knack.assessment.index_bytes(examples)` with
    the same labeled rows originally passed to `knack.learning.fit`. Include the

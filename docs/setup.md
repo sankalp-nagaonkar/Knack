@@ -2,9 +2,13 @@
 
 The demo runs on a Mac. Start with an empty, dedicated folder you control. Avoid your home folder, a folder synchronized to the cloud or an alias to another folder. Nothing requires a Knack account, an API key or a GPU.
 
+## Browser sample
+
+Open **Try-Knack.html** from a trusted [build](#build-from-source). This is the simplest option: the public card sorter runs inside your browser without downloading dependencies or sending messages. It doesn't train. See [the walkthrough](demo.md). The repository is private and the builds are drafts; if you cannot see an asset, ask the maintainer for a verified copy.
+
 ## Mac demo
 
-1. Download `Knack-Mac-demo.zip` from [Releases](https://github.com/sankalp-nagaonkar/Knack/releases) and unzip it in a writable local folder. Use only files you trust.
+1. Get `Knack-Mac-demo.zip` from the same build and unzip it in a writable local folder. Use only files you trust.
 2. Open **Try Knack.command** beside `Knack.pyz`. It opens Terminal, trains on the sample and lets you type new messages. Try *I need a refund* and *xyzzy*. A blank line finishes.
 3. Find your files in **Knack Demo → Knack Results** beside the launcher. It never installs software. A compatible Python 3.12 or 3.13 must already be installed. If macOS blocks the unsigned download, do not disable system protections. Build from trusted source instead.
 
@@ -33,6 +37,12 @@ Restart the client and try [the conversation](demo.md). To disconnect: `codex mc
 
 The Codex app-server's MCP client was tested without a model turn. [OpenAI documents](https://developers.openai.com/codex/mcp/) shared MCP settings for supported ChatGPT desktop, Codex CLI and IDE clients on the same host. This does not verify any particular ChatGPT client, remote agent or browser-only chat. Do not expose your workspace as a public HTTP service.
 
+## Other local clients
+
+Use a client that supports local stdio MCP. With a locked installation, point it at the absolute path of `.venv/bin/knack-mcp`, set `KNACK_WORKSPACE` to the dedicated absolute folder and optionally provide [the skill](../skills/knack/SKILL.md). The skill is instructions, not the engine. Review project-level configuration before trusting it. Don't grant a general-purpose agent access to your data just to run this demo.
+
+Two separate Pi sessions exercised the public sample and reuse through MCP with the skill. [Verified scope](status.md) distinguishes these from a human trial. For System 1 or images, see [optional local installation](recipes.md). Merely finding a tool doesn't mean the optional dependencies or base are installed.
+
 ## Terminal
 
 With Python 3.12 or 3.13 on a supported POSIX system, the standalone release needs no installed libraries:
@@ -43,7 +53,7 @@ python3.12 -I -S Knack.pyz --workspace "Knack Demo" models
 python3.12 -I -S Knack.pyz --workspace "Knack Demo" run card-mail demo:inbox
 ```
 
-The zipapp omits the MCP server. With a checkout and uv, replace `python3.12 -I -S Knack.pyz` with `uv run --locked knack`. For example:
+The zipapp omits the MCP server and does not install optional engines. `--workspace` goes **before** the command. Use `--workspace .` inside the dedicated folder, or set `KNACK_WORKSPACE`. Input names and returned paths are relative to that folder. With a checkout and uv, replace `python3.12 -I -S Knack.pyz` with `uv run --locked knack`. For example:
 
 ```sh
 mkdir -p workspace
@@ -51,6 +61,8 @@ uv run --locked knack --workspace workspace preview
 uv run --locked knack --workspace workspace train support demo:history --task "Sort card requests"
 uv run --locked knack --workspace workspace run support demo:inbox
 ```
+
+For your own data, try `uv run --locked knack --workspace workspace preview history.csv`. Use [a message and label column](files.md), or [make a private sheet](review.md) before training.
 
 Use `--json` before the command for machine-readable output. Exit status 1 means no model passed or more labels are needed; 2 indicates a user input error. To compare a third candidate from TuiML, use `uv run --locked --extra tuiml knack demo`. The extra installs a much larger set of libraries. It is optional, never installed by the default demo, and not needed to reuse its exports.
 
@@ -64,8 +76,8 @@ uv run --locked python scripts/package_demo.py
 uv build --wheel
 ```
 
-Find the launcher archive, Python zipapp, extension and wheel in `dist/`. The first three are built with the standard library; the extension bundles source, pinned project metadata and the public sample, not an interpreter, installed dependencies, credentials or private workspaces. See [release checks](release.md).
+Find the launcher archive, Python zipapp, extension, browser sample and wheel in `dist/`. The first four are built with the standard library; the extension bundles source, pinned project metadata and the public sample, not an interpreter, installed dependencies, credentials or private workspaces. See [release checks](release.md).
 
 ## Remove Knack
 
-Disable or remove the extension in the same client settings, or remove the Codex registration above. Keep any model folders you want. To discard local results and collected decisions, delete **Knack Results** and **.knack** in the chosen folder yourself. The latter is hidden; in Finder use Command + Shift + period to show hidden files. Removing the extension alone does not delete your work.
+Disable or remove the extension in the same client settings, or remove the Codex registration above. Back up the entire private workspace if you want versioned reuse and assessment, including hidden metadata. A compact Sort.html works by itself. An image adapter needs its matching base. Manually exported skills and downloaded bases live in the separate destinations you chose. To discard local results and collected decisions, delete **Knack Results** and **.knack** in the chosen folder yourself. The latter is hidden; in Finder use Command + Shift + period to show hidden files. Removing the extension alone does not delete your work.

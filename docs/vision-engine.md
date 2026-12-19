@@ -2,6 +2,8 @@
 
 Use this engine when each image has **one answer from a fixed list**. For example, ask “Which part is shown?” and offer two to eight part names. It does not write captions or generate new categories. The score is the winning option’s share of the probability **among those choices**, not a calibrated estimate of accuracy. Even an unrelated picture gets a choice.
 
+For the CLI or an assistant use [the vision recipe](recipes.md#fine-tune-an-image-sorter). The following lower-level interface assumes you manage validation and storage yourself.
+
 ## Calling the engine
 
 `knack.vision_engine.VisionModel` takes a trusted local directory for `HuggingFaceTB/SmolVLM-256M-Instruct` at revision `d039ab0d4b9311b617e8ffec1d06c8464364aeb3`. The caller must verify the base before use. The engine reads only `config.json`, `tokenizer.json` and `model.safetensors`. It uses the built-in Idefics3 architecture with a Llama text model, not the separate `smolvlm` architecture. It neither fetches weights nor runs code or chat templates from the directory.

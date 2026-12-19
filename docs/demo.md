@@ -1,5 +1,9 @@
 # Give Knack one job
 
+## Try the saved sample first
+
+Open a trusted `Try-Knack.html` from the [demo build](setup.md#build-from-source) in a recent browser. It already contains the trained sample model. Click **Try 12 examples** → **Sort messages** → **Flagged only**. Choose a category for a flagged row. **Save CSV** includes all rows and keeps your choices separate from the model's suggestions. No signup, installation, training or connection needed. It's an example of what you take away, not a way to train on new data.
+
 ## A first conversation
 
 Use a connected assistant and a new, empty folder. The quotes below are prompts, not a recorded conversation.
@@ -31,15 +35,17 @@ After checking that the categories make sense, ask to train a model called **sto
 > I have feedback.txt. I want to separate approvals, questions and edit requests. Make me a private review sheet for 12 examples.
 
 1. The assistant uses **prepare_review**. Open the named CSV locally. The first column identifies the original record, not its position on the sheet. The sample mixes random rows and rows with unclear category-word matches. This is a sampling heuristic, not a pretrained classifier.
-2. Reply with your real choices, for example *“Row 18 was a question. Rows 6 and 41 were approvals. Skip the rest.”* The assistant records just the decisions with **confirm_labels**. Correct a decision using the same sheet and row number. The original file never changes.
-3. Review more as needed. An input change invalidates pending sheets; past decisions stay attached to the previous snapshot. Keep the original until you're finished. If the file was already labeled, request a review to check a sample of those labels.
-4. Once there are at least ten distinct examples in every intended category, train and ask to see the mistakes. Ten is only a floor. More representative decisions give better evidence. A representative **Other** category needs its own real labels. Don't assume review catches all unknown topics.
+2. Fill only the **decision** cells and save as CSV in place. Leave uncertain rows blank. Ask the assistant to **import_review** by ID. You don't have to share your answers with the chat. See [spreadsheet instructions](review.md).
+3. Ask for more examples from the **same review scope**. Keep the original file and column selectors unchanged. A different question needs a new scope. If the file was already labeled, you can check a sample of those labels.
+4. Once there are at least ten distinct examples in every intended category, confirm the scope and ask to train using those decisions. Ask to see the mistakes. Ten is only a floor. More representative decisions give better evidence. A representative **Other** category needs its own real labels. Don't assume review catches all unknown topics.
 
 No file at all? Ask to start a named lesson with **add_examples**. Give real text and the category you actually assigned. Do this only with information you can share with the chat provider. Use the returned `lesson:name` in place of a file. Knack won't generate the ground truth.
 
 ## Take the model with you
 
-Open the version folder named in the training result. Keep `report.json` for provenance. On another computer with Python, the following command from that folder reads only the saved weights and the runner:
+Open the version folder named in the training result. For a compact text sorter, double-click **Sort.html**. Paste one message per line or open a UTF-8 text file. Check the flagged ones and save your CSV before changing the batch or closing the tab. See [browser limits](browser-predict.md). A high score alone doesn't mean a message was automatically sorted: unfamiliar words or weak evidence can also [trigger review](learning.md#predict-offline-in-another-process).
+
+Keep `report.json` for provenance. To test the model with new labels, ask for a [fresh assessment](assessment.md). On another computer with Python, the following command from that folder reads only the saved weights and the runner:
 
 ```sh
 python3.12 -I -S predict.py model.json "How do I change my PIN?"

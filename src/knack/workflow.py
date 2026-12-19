@@ -195,6 +195,17 @@ def fit_and_evaluate(
     }
 
 
+def load_model(ws: Workspace, name: str, version: str | None = None) -> tuple[str, dict]:
+    key = slug(name)
+    version, receipt = _lookup(ws, key, version)
+    payload = ws.load(f"{_folder(key, version)}/model.json")
+    if hashlib.sha256(payload).hexdigest() != receipt["sha256"]:
+        raise KnackError(
+            "This model has changed. Restore a trusted copy or use an earlier version."
+        )
+    return version, json.loads(payload)
+
+
 def run_saved(
     ws: Workspace,
     name: str,
@@ -203,13 +214,7 @@ def run_saved(
     text_column: str | None = None,
 ) -> dict:
     key = slug(name)
-    version, receipt = _lookup(ws, key, version)
-    payload = ws.load(f"{_folder(key, version)}/model.json")
-    if hashlib.sha256(payload).hexdigest() != receipt["sha256"]:
-        raise KnackError(
-            "This model has changed. Restore a trusted copy or use an earlier version."
-        )
-    model = json.loads(payload)
+    version, model = load_model(ws, key, version)
     data = resolve(ws, source, text_column)
     output = []
     reviewed = 0

@@ -10,6 +10,7 @@ from pathlib import Path
 from . import workflow
 from .errors import KnackError
 from .files import Workspace
+from .predict import predict
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -25,6 +26,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     sub = parser.add_subparsers(dest="action", required=True)
     demo = sub.add_parser("demo", help="train and run a model on the included sample")
+    demo.add_argument("--interactive", action="store_true", help="try typing new messages locally")
     preview = sub.add_parser("preview", help="list inputs or check label counts")
     preview.add_argument("source", nargs="?")
     train = sub.add_parser("train", help="compare and save a new model")
@@ -59,10 +61,30 @@ def _print_demo(result: dict, root: Path) -> None:
         f"{test['macro_f1']:.1%} macro F1, {test['review_rate']:.1%} flagged for review."
     )
     print(f"Saved {model['name']} ({model['model_bytes']:,} bytes).")
-    print(f"\nSorted {batch['rows']} new messages. Check {batch['needs_review']} by hand.")
+    print(f"\nProcessed {batch['rows']} new messages. Check {batch['needs_review']} by hand.")
     print(f"  Results: {root / batch['file']}")
     print(f"  Model:   {root / model['folder']}\n")
     print(result["note"])
+
+
+def _try_messages(ws: Workspace, trained: dict) -> None:
+    _, model = workflow.load_model(ws, trained["name"], trained["version"])
+    print("\nTry the saved model. Categories: " + ", ".join(model["labels"]))
+    print('For example: "How can I change my PIN?"')
+    print("Use made-up messages, not account details. Press Return on a blank line to finish.")
+    while True:
+        try:
+            message = input("\nMessage: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if not message:
+            return
+        decision = predict(model, message)
+        if decision["review"]:
+            print("Check by hand. There isn't enough evidence to sort this one.")
+        else:
+            print("Suggested category: " + decision["label"])
 
 
 def main() -> int:
@@ -71,11 +93,17 @@ def main() -> int:
     root = args.pop("workspace")
     action = args.pop("action")
     as_json = args.pop("json")
+    interactive = args.pop("interactive", False)
+    if interactive and as_json:
+        parser.error("Use either --json or --interactive, not both.")
     if root is None:
         if action != "demo":
             parser.error("Choose --workspace FOLDER or set KNACK_WORKSPACE.")
         root = Path.cwd() / "Knack Demo"
-        root.mkdir(mode=0o700, exist_ok=True)
+        try:
+            root.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            parser.error("Choose a writable folder for the demo with --workspace FOLDER.")
     try:
         ws = Workspace(root.absolute())
         if action == "serve":
@@ -93,6 +121,8 @@ def main() -> int:
         result = command(ws, **args)
         if not as_json and action == "demo" and "batch" in result:
             _print_demo(result, root)
+            if interactive:
+                _try_messages(ws, result["training"])
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         status = result.get("training", result).get("status")

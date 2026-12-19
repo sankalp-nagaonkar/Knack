@@ -27,7 +27,7 @@ def package(folder):
 def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_path):
     package(tmp_path)
     first = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
-    assert set(first) == {"Knack.mcpb", "Knack.pyz"}
+    assert set(first) == {"Knack.mcpb", "Knack.pyz", "Knack-Mac-demo.zip"}
     package(tmp_path)
     assert first == {file.name: file.read_bytes() for file in tmp_path.iterdir()}
     with ZipFile(tmp_path / "Knack.mcpb") as bundle:
@@ -82,6 +82,33 @@ def test_zipapp_needs_neither_installed_packages_nor_checkout(tmp_path):
     assert trained["training"]["version"] == batch["version"]
     assert trained["training"]["candidates"] == 2
     assert batch["rows"] == 12 and (tmp_path / "Knack Demo" / batch["file"]).exists()
+
+
+def test_mac_demo_opens_interactive_offline_model(tmp_path):
+    package(tmp_path)
+    with ZipFile(tmp_path / "Knack-Mac-demo.zip") as demo:
+        assert demo.getinfo("Knack/Try Knack.command").external_attr >> 16 & 0o111
+        demo.extractall(tmp_path)
+    binary = tmp_path / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    binary.symlink_to(sys.executable)
+    local = tmp_path / "Knack"
+    result = subprocess.run(
+        ["/bin/sh", local / "Try Knack.command"],
+        cwd=tmp_path,
+        input="How can I change my PIN?\nxyzzy\n\n",
+        env={
+            "HOME": str(tmp_path),
+            "PATH": f"{tmp_path}:{os.defpath}",
+            "KNACK_WORKSPACE": "/never",
+        },
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=True,
+    )
+    assert "Suggested category: PIN" in result.stdout
+    assert "Check by hand" in result.stdout
+    assert (local / "Knack Demo" / "Knack Results").is_dir()
 
 
 @pytest.mark.parametrize("workspace", ["", "relative/path"])

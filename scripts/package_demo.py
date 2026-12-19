@@ -29,7 +29,7 @@ def archive(output: Path, contents: dict[str, bytes]) -> None:
         for name, data in sorted(contents.items()):
             entry = ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             entry.create_system = 3
-            entry.external_attr = 0o100644 << 16
+            entry.external_attr = (0o100755 if name.endswith(".command") else 0o100644) << 16
             bundle.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
 
 
@@ -63,6 +63,14 @@ def build(output: Path) -> None:
             **notices,
             **core,
             "__main__.py": b"from knack.cli import main\nraise SystemExit(main())\n",
+        },
+    )
+    archive(
+        output / "Knack-Mac-demo.zip",
+        {
+            "Knack/Try Knack.command": (ROOT / "desktop/Try Knack.command").read_bytes(),
+            "Knack/Knack.pyz": (output / "Knack.pyz").read_bytes(),
+            **{f"Knack/{name}": data for name, data in notices.items()},
         },
     )
 

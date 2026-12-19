@@ -1,6 +1,7 @@
 """Exercise real SDK transports in new processes, not Python tool callbacks."""
 
 import asyncio
+import csv
 import json
 import os
 import sys
@@ -9,6 +10,8 @@ from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+from knack.sources import HISTORY, sample
 
 
 @asynccontextmanager
@@ -178,5 +181,69 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             for tool in ("guided_review", "decide"):
                 reply = await other.call_tool(tool, {"name": "new", "source": "mail.csv"})
                 assert reply.is_error and "CONFIDENTIAL" not in reply.model_dump_json()
+
+    asyncio.run(exercise())
+
+
+def test_blank_sheet_replay_through_restarts(tmp_path):
+    """Replay original public judgments, not predictions or a simulated accuracy study."""
+    history = sample(HISTORY)
+    source = tmp_path / "unlabeled history.csv"
+    with source.open("w", newline="", encoding="utf-8") as stream:
+        csv.writer(stream).writerows([["message"], *[[text] for text, _ in history]])
+    original = source.read_bytes()
+    fit = {
+        "name": "replayed",
+        "task": "Sort card questions",
+        "source": source.name,
+        "backend": "builtin",
+    }
+
+    async def exercise():
+        seen = set()
+        scope = None
+        async with connect(tmp_path) as client:
+            assert (await call(client, "fit_and_evaluate", **fit))["status"] == "more_labels_needed"
+            control = await call(
+                client, "fit_and_evaluate", **{**fit, "source": HISTORY, "name": "control"}
+            )
+        for _ in range((len(history) + 49) // 50):
+            async with connect(tmp_path) as client:
+                sheet = await call(
+                    client,
+                    "prepare_review",
+                    source=source.name,
+                    categories=["Delivery", "PIN", "Refund"],
+                    count=50,
+                    review_scope=scope,
+                )
+                scope = scope or sheet["review_scope"]
+                assert sheet["review_scope"] == scope
+                path = tmp_path / sheet["file"]
+                with path.open(newline="", encoding="utf-8") as stream:
+                    table = list(csv.reader(stream))
+                for row in table[1:]:
+                    i = int(row[0]) - 1
+                    assert i not in seen and row[2:4] == ["", ""]
+                    seen.add(i)
+                    row[3] = history[i][1]
+                with path.open("w", newline="", encoding="utf-8") as stream:
+                    csv.writer(stream).writerows(table)
+                receipt = await call(client, "import_review", review_id=sheet["review_id"])
+                assert receipt["review_scope"] == scope
+                assert receipt["human_reviewed"] == len(seen)
+                assert "Refund" not in json.dumps(receipt)
+        assert seen == set(range(443))
+        async with connect(tmp_path) as client:
+            assert (await call(client, "fit_and_evaluate", **fit))["status"] == "more_labels_needed"
+            saved = await call(client, "fit_and_evaluate", **fit, review_scope=scope)
+            assert saved["status"] == "saved"
+            assert (tmp_path / saved["folder"] / "model.json").read_bytes() == (
+                tmp_path / control["folder"] / "model.json"
+            ).read_bytes()
+        async with connect(tmp_path) as client:
+            batch = await call(client, "run_saved", name=fit["name"], source="demo:inbox")
+            assert batch["version"] == saved["version"] and batch["needs_review"] == 6
+        assert source.read_bytes() == original
 
     asyncio.run(exercise())

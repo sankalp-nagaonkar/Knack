@@ -10,4 +10,14 @@ Knack's `demo:history` sample is a small, labelled slice of BANKING77, a dataset
 uv run python scripts/refresh_sample.py /path/to/banking77-train.csv
 ```
 
-The script reads locally and works offline; it does not download data. `inbox.csv` contains twelve original unlabeled illustrative inputs, including ambiguous and low-signal messages. Those are only suitable for prediction demonstrations. Consult `source.json` for machine-readable provenance, citation, license and transformation details.
+The script reads locally and works offline; it does not download data. `inbox.csv` contains twelve original unlabeled illustrative inputs, including ambiguous and low-signal messages. Those are only suitable for prediction demonstrations. Consult `source.json` for machine-readable provenance, license and transformation details. The dataset is described by Casanueva et al., [Efficient Intent Detection with Dual Sentence Encoders](https://arxiv.org/abs/2003.04807) (2020).
+
+## One more check outside the app
+
+The app compares candidates using only partitions of the upstream **training** file. To check the frozen winner once more, download the original [test CSV](https://raw.githubusercontent.com/PolyAI-LDN/task-specific-datasets/9d081458ff52e53cf7e848f414e6e9344e4e6696/banking_data/test.csv) without reformatting it. Train the demo first, then run:
+
+```sh
+uv run --locked python scripts/check_reference.py "path/to/model.json" "path/to/test.csv"
+```
+
+The script checks the source digest, filters the same three categories and excludes normalized matches against the entire bundled history and earlier test rows. It never retrains. For the v0.1 model, 119 messages remained after one exclusion. The top guess was correct on 118; the only error was a refund message scored as PIN. Three messages went to review, including that error. These are results on a narrow three-way problem, **not** all 77 categories or a promise about future email.

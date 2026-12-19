@@ -2,6 +2,10 @@
 
 The MIT license covers original Knack code, not third-party data, libraries or weights. Use data you have permission to use. Dependencies are installed separately and remain under their own licenses. No endorsement is implied.
 
+## Demo data
+
+The sample history adapts [BANKING77](https://github.com/PolyAI-LDN/task-specific-datasets/tree/9d081458ff52e53cf7e848f414e6e9344e4e6696/banking_data) by PolyAI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We selected three categories, renamed the labels, trimmed whitespace and removed duplicates. See [the provenance](src/knack/samples/source.json) and Casanueva et al. (2020), [Efficient Intent Detection with Dual Sentence Encoders](https://arxiv.org/abs/2003.04807). The separate illustrative inbox is [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
 ## TuiML
 
 [The TuiML developers](https://github.com/tuiml/tuiml), release 0.2.0. Optional training dependency. License from the published wheel:

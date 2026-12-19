@@ -19,6 +19,13 @@ _TUIML_RECIPE = ("tuiml-ngrams", "ngrams", 512)
 _Example = tuple[str, str]
 
 
+def normalized_key(text: str) -> str:
+    """Use the same definition of distinct text for preview and training."""
+    return " ".join(_tokens(text)) or " ".join(
+        unicodedata.normalize("NFKC", text).casefold().split()
+    )
+
+
 def _prepare(examples: list[tuple[str, str]]) -> tuple[dict[str, list[str]], int]:
     if not isinstance(examples, list):
         raise KnackError("Provide a list of (text, label) pairs.")
@@ -38,8 +45,7 @@ def _prepare(examples: list[tuple[str, str]]) -> tuple[dict[str, list[str]], int
             label.encode("utf-8")
         except UnicodeEncodeError:
             raise KnackError("Use valid Unicode text for category labels.") from None
-        words = " ".join(_tokens(text))
-        key = words or " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+        key = normalized_key(text)
         if key in seen:
             if seen[key] != label:
                 raise KnackError(
@@ -48,7 +54,7 @@ def _prepare(examples: list[tuple[str, str]]) -> tuple[dict[str, list[str]], int
             duplicates += 1
             continue
         seen[key] = label
-        grouped[label].append(words or key)
+        grouped[label].append(key)
     if not 2 <= len(grouped) <= 100:
         raise KnackError("Provide examples for 2 to 100 different labels.")
     if any(len(texts) < 10 for texts in grouped.values()):
@@ -144,6 +150,7 @@ def _evaluate(model: dict, rows: list[tuple[str, str]]) -> dict:
     confusion: dict[str, Counter[str]] = defaultdict(Counter)
     predictions: Counter[str] = Counter()
     reviews: Counter[str] = Counter()
+    auto_errors = 0
     start = perf_counter()
     for text, actual in rows:
         decision = predict(model, text)
@@ -151,6 +158,7 @@ def _evaluate(model: dict, rows: list[tuple[str, str]]) -> dict:
         predictions[guess] += 1
         confusion[actual][guess] += 1
         reviews[actual] += decision["review"]
+        auto_errors += not decision["review"] and guess != actual
     elapsed = perf_counter() - start
     per_label = {}
     mistakes = []
@@ -176,6 +184,8 @@ def _evaluate(model: dict, rows: list[tuple[str, str]]) -> dict:
         "accuracy": sum(item["correct"] for item in per_label.values()) / len(rows),
         "macro_f1": math.fsum(item["f1"] for item in per_label.values()) / len(per_label),
         "review_rate": reviews.total() / len(rows),
+        "auto_errors": auto_errors,
+        "auto_sorted": len(rows) - reviews.total(),
         "predict_ms": elapsed * 1000,
         "per_label": per_label,
         "mistakes": mistakes,

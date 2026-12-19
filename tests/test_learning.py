@@ -59,6 +59,20 @@ def test_reported_size_matches_compact_utf8_export():
     assert len(json.dumps(model, separators=(",", ":")).encode()) > candidate["size_bytes"]
 
 
+def test_review_even_on_high_scores_from_weak_or_unfamiliar_language():
+    model = {
+        "format": "knack-text-v1",
+        "labels": ["a", "b"],
+        "features": "binary",
+        "bias": [0, 0],
+        "weights": {"clear": [-0.1, -3], **{k: [-1, -2] for k in ("one", "two", "three")}},
+    }
+    assert not predict(model, "clear")["review"]
+    for text in ["one two three", "clear unfamiliar topic"]:
+        prediction = predict(model, text)
+        assert prediction["score"] > 0.9 and prediction["review"]
+
+
 def test_real_models_disagree_when_word_order_is_predictive():
     rows = [(f"lumen orbit serial{i}", "forward") for i in range(12)] + [
         (f"orbit lumen serial{i}", "reverse") for i in range(12)

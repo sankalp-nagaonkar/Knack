@@ -9,7 +9,7 @@
   byId("purpose").textContent = model.labels.length <= 5
     ? "Sort messages into " + new Intl.ListFormat("en", {type:"disjunction"}).format(model.labels) + "."
     : "Sort messages into " + model.labels.length + " categories.";
-  byId("quality").textContent = test.correct + " of " + split.test + " test messages were sorted correctly.";
+  byId("quality").textContent = test.correct + " of " + split.test + " first choices were right, including messages flagged for review.";
   for (const label of test.labels) {
     const row = document.createElement("div");
     const category = document.createElement("bdi"), ratio = document.createElement("span");
@@ -44,6 +44,7 @@
     byId("count").textContent = many ? "Over the size limit" : n ? n + " of 500" : "";
     byId("examples").hidden = !examples.length || Boolean(input.value);
     byId("clear").hidden = !input.value;
+    byId("pick").textContent = input.value ? "Append a text file" : "Open a text file";
     byId("resume").hidden = lastInput !== input.value;
     if (many) error("Split this into batches of up to one million characters.");
     else if (n > 500) error("Use at most 500 messages at a time.");

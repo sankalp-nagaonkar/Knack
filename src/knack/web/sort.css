@@ -56,13 +56,13 @@ button:active { opacity: .8 }
 :focus-visible { outline: 3px solid oklch(48% .18 254); outline-offset: 4px }
 .actions { flex-wrap: wrap; gap: .2rem 1.5rem; margin: .3rem 0 1.2rem }
 #error { color: oklch(43% .15 32); margin-bottom: .8rem; font-weight: 570 }
-aside { position: relative; background: var(--note); padding: 2rem 1.65rem 1.1rem; clip-path: polygon(0 0, calc(100% - 1.55rem) 0, 100% 1.55rem, 100% 100%, 0 100%) }
+.note { position: relative; background: var(--note); padding: 2rem 1.65rem 1.1rem; clip-path: polygon(0 0, calc(100% - 1.55rem) 0, 100% 1.55rem, 100% 100%, 0 100%) }
 .fold { position: absolute; top: 0; right: 0; width: 1.55rem; aspect-ratio: 1; background: var(--sun) }
-aside p { margin-block: .8rem }
+.note p { margin-block: .8rem }
 #breakdown { margin: 1.3rem 0; max-height: 15rem; overflow-y: auto }
 #breakdown div { padding: .33rem 0; border-bottom: 1px solid oklch(84% .04 94) }
 #breakdown span { flex-shrink: 0; font-variant-numeric: tabular-nums }
-#mistake, aside details { font-size: .94rem }
+#mistake, .note details { font-size: .94rem }
 summary { font-weight: 590 }
 .toolbar { border-block: 1px solid var(--line); margin-bottom: .8rem }
 input[type=checkbox] { width: 1.1rem; height: 1.1rem; vertical-align: text-bottom }
@@ -78,7 +78,7 @@ footer { padding: 1.4rem 0 2rem; margin-top: 4rem; border-top: 1px solid var(--l
 @media (max-width: 760px) {
   .wrap { width: min(92%, 38rem) }
   .layout { display: block }
-  aside { margin-top: 2rem }
+  .note { margin-top: 2rem }
   .intro { margin: 2rem 0 1.5rem }
   h1 { font-size: 2rem }
   .intro.line { align-items: start; flex-direction: column; gap: 1.25rem }

@@ -11,6 +11,10 @@ license = "MIT"
 requires-python = ">=3.12,<3.14"
 dependencies = ["mcp==2.4.0"]
 
+[project.scripts]
+knack = "knack.cli:main"
+knack-mcp = "knack.server:main"
+
 [project.optional-dependencies]
 tuiml = ["tuiml==0.2.0"]
 

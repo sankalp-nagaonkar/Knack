@@ -14,3 +14,5 @@ build/
 node_modules/
 .knack/
 workspace/
+Knack Demo/
+Knack Results/

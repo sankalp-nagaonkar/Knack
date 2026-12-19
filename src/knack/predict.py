@@ -1,0 +1,109 @@
+"""Run a Knack text classifier with Python's standard library alone."""
+
+import argparse
+import json
+import math
+import re
+import unicodedata
+from collections import Counter
+from itertools import pairwise
+from pathlib import Path
+
+if __package__ == "knack":
+    from .errors import KnackError
+else:
+
+    class KnackError(ValueError):
+        """A safe input error when this file is used outside Knack."""
+
+
+_FORMAT = "knack-text-v1"
+_WORD = re.compile(r"[^\W_]+")
+_INVALID_MODEL = "Invalid or unsupported model. Export a fresh Knack model and try again."
+
+
+def _tokens(text: str) -> list[str]:
+    return _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
+
+
+def _features(text: str, mode: str) -> Counter[str]:
+    words = _tokens(text)
+    if mode == "binary":
+        return Counter(dict.fromkeys(words, 1))
+    counts = Counter(words)
+    counts.update(f"{a} {b}" for a, b in pairwise(words))
+    return counts
+
+
+def _valid_vector(values: object, n: int) -> bool:
+    return (
+        isinstance(values, list)
+        and len(values) == n
+        and all(type(x) in (int, float) and -1e6 <= x <= 1e6 for x in values)
+    )
+
+
+def _model_parts(model: dict) -> tuple[list[str], str, list[float], dict[str, list[float]]]:
+    if not isinstance(model, dict) or model.get("format") != _FORMAT:
+        raise KnackError(_INVALID_MODEL)
+    labels = model.get("labels")
+    mode = model.get("features")
+    bias = model.get("bias")
+    weights = model.get("weights")
+    if (
+        not isinstance(labels, list)
+        or not 2 <= len(labels) <= 100
+        or not all(isinstance(label, str) and label.strip() for label in labels)
+        or len(set(labels)) != len(labels)
+        or mode not in ("binary", "ngrams")
+        or not _valid_vector(bias, len(labels))
+        or not isinstance(weights, dict)
+    ):
+        raise KnackError(_INVALID_MODEL)
+    return labels, mode, bias, weights
+
+
+def predict(model: dict, text: str) -> dict:
+    """Return the top label, a model score, and whether a human should review it."""
+    if not isinstance(text, str):
+        raise KnackError("Provide the message as text.")
+    labels, mode, bias, weights = _model_parts(model)
+    n = len(labels)
+    evidence = [0.0] * n
+    for feature, count in _features(text, mode).items():
+        if feature not in weights:
+            continue
+        vector = weights[feature]
+        if not _valid_vector(vector, n):
+            raise KnackError(_INVALID_MODEL)
+        for i, weight in enumerate(vector):
+            evidence[i] += weight * count
+
+    logits = [prior + signal for prior, signal in zip(bias, evidence, strict=True)]
+    best = max(range(n), key=logits.__getitem__)
+    shifted = [math.exp(logit - logits[best]) for logit in logits]
+    total = sum(shifted)
+    score = 1.0 / total
+    runner_up = max(value for i, value in enumerate(shifted) if i != best) / total
+    review = max(evidence) - min(evidence) <= 1e-8 or score < 0.60 or score - runner_up < 0.15
+    return {"label": labels[best], "score": score, "review": review}
+
+
+def _main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", type=Path, metavar="model.json")
+    parser.add_argument("text", metavar="message")
+    args = parser.parse_args()
+    try:
+        model = json.loads(args.model.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        parser.error("Could not read the model. Choose a readable Knack JSON export.")
+    try:
+        result = predict(model, args.text)
+    except KnackError as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, allow_nan=False))
+
+
+if __name__ == "__main__":
+    _main()

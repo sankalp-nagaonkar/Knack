@@ -122,6 +122,7 @@ class Data:
     confirmed: int
     provenance: str
     decision_versions: dict[str, str] = field(default_factory=dict)
+    review_scope: str | None = None
 
     def preview(self) -> dict:
         result = summary(self.rows)
@@ -139,8 +140,10 @@ class Data:
             "source": self.source,
             "provenance": self.provenance,
             "human_reviewed": self.confirmed,
+            **({"review_scope": self.review_scope} if self.review_scope else {}),
             **result,
-            "next": advice,
+            "next": advice
+            + (" Reuse this review_scope only for the same decision." if self.review_scope else ""),
         }
 
 
@@ -175,8 +178,21 @@ def add_examples(ws: Workspace, name: str, examples: list[dict[str, str]]) -> di
 
 
 def resolve(
-    ws: Workspace, source: str, text_column: str | None = None, label_column: str | None = None
+    ws: Workspace,
+    source: str,
+    text_column: str | None = None,
+    label_column: str | None = None,
+    *,
+    review_scope: str | None = None,
 ) -> Data:
+    snapshot = None
+    if review_scope is not None:
+        if (
+            not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", review_scope)
+            or source in (HISTORY, INBOX)
+            or source.startswith("lesson:")
+        ):
+            raise KnackError("Use a short review scope with a local file.")
     if source in (HISTORY, INBOX):
         rows = sample(source)
         provenance = (
@@ -186,14 +202,21 @@ def resolve(
         rows = _lesson(ws, source.removeprefix("lesson:"))
         provenance = "User-provided examples from chat"
     else:
-        rows = ws.read(source, text_column=text_column, label_column=label_column)
+        rows, snapshot = ws.read_snapshot(
+            source, text_column=text_column, label_column=label_column
+        )
         provenance = "Local file; only supplied labels and confirmed decisions count"
     if not rows:
         raise KnackError("No messages yet. Choose another source or add real examples.")
     if any(len(text) > 16384 for text, _ in rows):
         raise KnackError("Use short messages of at most 16,384 characters each.")
-    fingerprint = hashlib.sha256(encode([source, rows])).hexdigest()
-    if source in (HISTORY, INBOX):
+    # Different columns can produce identical pairs, notably two empty label columns.
+    # Older correction logs omitted that distinction, so never infer their intended scope.
+    fingerprint = hashlib.sha256(
+        encode([source, snapshot, text_column, label_column, review_scope, rows])
+    ).hexdigest()
+    # A plain read is always the original input, never an implicit decision log.
+    if review_scope is None:
         return Data(source, rows, fingerprint, 0, provenance)
     path = f".knack/labels/{fingerprint}"
     versions = {}
@@ -205,7 +228,7 @@ def resolve(
                 raise KnackError("A saved decision no longer matches this source.")
             rows[index] = (rows[index][0], category(label))
             versions[str(index + 1)] = version
-    return Data(source, rows, fingerprint, len(versions), provenance, versions)
+    return Data(source, rows, fingerprint, len(versions), provenance, versions, review_scope)
 
 
 def _review_rows(payload: bytes) -> Iterator[list[str]]:
@@ -236,6 +259,7 @@ def prepare_review(
     count: int = 12,
     text_column: str | None = None,
     label_column: str | None = None,
+    review_scope: str | None = None,
 ) -> dict:
     """Choose a mix of uncertain and random items locally. Hints are never labels."""
     if source in (HISTORY, INBOX) or source.startswith("lesson:"):
@@ -245,7 +269,9 @@ def prepare_review(
     options = list(dict.fromkeys(category(c) for c in categories))
     if not 2 <= len(options) <= MAX_LABELS:
         raise KnackError("Choose between 2 and 100 distinct categories.")
-    data = resolve(ws, source, text_column, label_column)
+    if review_scope is None:
+        review_scope = stamp()
+    data = resolve(ws, source, text_column, label_column, review_scope=review_scope)
     if not set(summary(data.rows)["labels"]).issubset(options):
         raise KnackError("Include every existing category when requesting a review.")
     pending = [i for i, (_, label) in enumerate(data.rows) if not label]
@@ -263,6 +289,19 @@ def prepare_review(
     chosen.extend(
         sorted(pool[random_count:], key=lambda i: not uncertain(i))[: count - random_count]
     )
+    return write_review(ws, data, options, chosen, text_column, label_column)
+
+
+def write_review(
+    ws: Workspace,
+    data: Data,
+    options: list[str],
+    chosen: list[int],
+    text_column: str | None,
+    label_column: str | None,
+) -> dict:
+    """Write a blind decision sheet, independent of the sampling strategy."""
+    source = data.source
     review = stamp()
     sheet = f"{RESULTS}/review-{review}.csv"
     ids = [str(i + 1) for i in chosen]
@@ -280,6 +319,7 @@ def prepare_review(
                 "text_column": text_column,
                 "label_column": label_column,
                 "fingerprint": data.fingerprint,
+                "review_scope": data.review_scope,
                 "rows": ids,
                 "categories": options,
                 "digest": digest,
@@ -292,11 +332,27 @@ def prepare_review(
         "file": sheet,
         "rows": ids,
         "categories": options,
+        **({"review_scope": data.review_scope} if data.review_scope else {}),
         "next": (
             "Open the local sheet. Fill only the decision column, save in place, then ask to import "
             "the review ID. Or reply with row numbers and choices, not message text. Skip uncertain rows."
         ),
     }
+
+
+def _review_data(ws: Workspace, sheet: dict) -> Data:
+    if not sheet.get("review_scope"):
+        raise KnackError("This older sheet has no decision scope. Prepare a new sheet.")
+    data = resolve(
+        ws,
+        sheet["source"],
+        sheet["text_column"],
+        sheet["label_column"],
+        review_scope=sheet["review_scope"],
+    )
+    if data.fingerprint != sheet["fingerprint"]:
+        raise KnackError("The input changed. Prepare a new sheet so the row numbers match.")
+    return data
 
 
 def confirm_labels(ws: Workspace, review_id: str, decisions: dict[str, str]) -> dict:
@@ -305,15 +361,12 @@ def confirm_labels(ws: Workspace, review_id: str, decisions: dict[str, str]) -> 
         k not in sheet["rows"] or v not in sheet["categories"] for k, v in decisions.items()
     ):
         raise KnackError("Use row numbers and exact categories from this review sheet.")
-    data = resolve(ws, sheet["source"], sheet["text_column"], sheet["label_column"])
-    if data.fingerprint != sheet["fingerprint"]:
-        raise KnackError("The input changed. Prepare a new sheet so the row numbers match.")
+    data = _review_data(ws, sheet)
     ws.save(
         f".knack/labels/{data.fingerprint}/{stamp()}/decisions.json",
         encode({"review_id": review_id, "decisions": decisions}),
     )
-    updated = resolve(ws, sheet["source"], sheet["text_column"], sheet["label_column"])
-    return updated.preview()
+    return _review_data(ws, sheet).preview()
 
 
 def import_review(ws: Workspace, review_id: str) -> dict:
@@ -345,9 +398,7 @@ def import_review(ws: Workspace, review_id: str) -> dict:
     if not decisions:
         raise KnackError("Fill at least one decision cell before importing the review.")
 
-    data = resolve(ws, sheet["source"], sheet["text_column"], sheet["label_column"])
-    if data.fingerprint != sheet["fingerprint"]:
-        raise KnackError("The input changed. Prepare a new sheet so the row numbers match.")
+    data = _review_data(ws, sheet)
     if any(data.decision_versions.get(row) != sheet["decision_versions"][row] for row in decisions):
         raise KnackError(
             "A decision was recorded after this sheet was prepared. Prepare a new sheet."

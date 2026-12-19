@@ -1,6 +1,6 @@
 # Optional local Laya engine
 
-`knack.laya_engine` is a Python backend for one classification question with 2–6 fixed, distinct, human-labeled text categories. It does not change Knack's automatic backend selection or add a CLI or MCP command. The caller supplies a training partition and separately owns deduplication, dataset splits, consent, evaluation and storage. Do not pass validation or holdout messages to `train`.
+`knack.laya_engine` is a Python backend for one classification question with 2–6 fixed, distinct, human-labeled text categories. It is opt-in via [the system1 recipe](recipes.md#train-a-fixed-choice-text-model), never part of automatic selection. The caller supplies a training partition and separately owns deduplication, dataset splits, consent, evaluation and storage. Do not pass validation or holdout messages to `train`.
 
 ```python
 from knack.laya_engine import predict_batch, train

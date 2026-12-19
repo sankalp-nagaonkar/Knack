@@ -7,7 +7,17 @@ potential capabilities and permissions, and permanent links. `catalog()` lists a
 `catalog("gpu memory")` matches both words without regard to case. Searches stay offline and
 are not sent to GitHub or Hugging Face.
 
+In an assistant, ask “Which official skill estimates GPU memory? Don't download anything.” Knack's `find_hf_skills` searches the same catalog as `knack skills "gpu memory"`. It doesn't invoke the skill.
+
 ## Export for manual use
+
+After reviewing the catalog and approving a public archive download, use a new folder outside your workspace and any client skills directory:
+
+```sh
+knack export-skills ./inspected-skills hf-mem --approve-download
+```
+
+Read `inspected-skills/hf-mem/SKILL.md` and the provenance and license before choosing whether to give your client the directory. Export doesn't grant permission to run anything. Never paste tokens in chat.
 
 Use the Python API and choose a **new** destination folder in an existing, trusted local folder:
 
@@ -44,7 +54,7 @@ choose to pass `--skill ./my-hf-skills/hf-mem`; for Codex or Claude Code, follow
 skill-loading instructions and select the specific directory you reviewed. Knack itself
 never registers, installs, loads or executes a skill or changes a client configuration. Export
 does not install Hugging Face tools, read any accounts or credentials, or contact the Hub or AWS.
-These instructions are not a verification of any client's behavior.
+The [Codex check](release.md) verified discovery of the exported `hf-mem` Markdown in a disposable home without starting a model turn, installing its commands or running any upstream script. Other skills and client execution are not verified.
 
 ## What permissions mean
 

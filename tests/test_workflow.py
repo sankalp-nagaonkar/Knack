@@ -102,7 +102,12 @@ def test_review_workflow_never_trains_on_guesses(tmp_path):
     assert corrected["labels"] == {"Delivery": 15, "Payment": 14}
     assert corrected["unlabeled"] == 1
     saved = workflow.fit_and_evaluate(
-        Workspace(tmp_path), "Help desk", "Sort mail", source.name, backend="builtin"
+        Workspace(tmp_path),
+        "Help desk",
+        "Sort mail",
+        source.name,
+        backend="builtin",
+        review_scope=sheet["review_scope"],
     )
     assert saved["status"] == "saved" and saved["excluded_unlabeled"] == 1
     assert saved["name"] == "help-desk"
@@ -112,7 +117,9 @@ def test_review_workflow_never_trains_on_guesses(tmp_path):
     source.write_text("different data")
     with pytest.raises(KnackError, match="changed"):
         sources.confirm_labels(ws, sheet["review_id"], {"1": "Delivery"})
-    assert workflow.preview(ws, source.name)["human_reviewed"] == 0
+    assert (
+        workflow.preview(ws, source.name, review_scope=sheet["review_scope"])["human_reviewed"] == 0
+    )
 
 
 def test_lessons_without_an_input_file(tmp_path):

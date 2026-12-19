@@ -7,4 +7,4 @@ Give someone who already talks to an AI assistant a small model for a repeated d
 - The assistant translates plain English; Knack is the local executor, not a second chatbot.
 - Only the user or an identified dataset supplies ground truth. Never train on a subscription's generated answers by default. An uncertain decision should invite review.
 - Start on CPU. No background services, recordings, mandatory weights or cloud. Ask before any private data transfer, large download or paid compute; don't imply support for untested clients or providers.
-- Later: extend the training recipes and compute adapters separately. Compare small encoders and decision models, then consider explicit, costed jobs with a provider the user chooses. The local text demo is not an LLM fine-tune.
+- Keep recipes and compute providers separate. Optional CPU recipes now cover no-training text suggestions from a configured base, a small supervised decision model and fixed-choice image adapters. These are not substitutes for independent tests on real data. A later provider integration would need an explicit estimate and approval. The default demo is not an LLM fine-tune.

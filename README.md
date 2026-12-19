@@ -4,46 +4,51 @@
 
 **A small model for that one thing you do a thousand times.**
 
-Tell your assistant what to sort. Knack learns from past decisions, tests itself on messages it hasn't seen and saves a model you can take with you. No Knack account. No technical knowledge required for the guided demo.
+Tell your assistant what you keep sorting. Knack learns from real decisions, shows you what it got wrong and gives you a model you can keep using after you close the chat.
 
 > “Sort my support messages into delivery, PIN and refund questions. Leave anything uncertain for me.”
 
-This first release does **one job: text classification on your computer**. It trains real models on a CPU. It doesn't fine-tune a chatbot or send each row to an AI service.
+## Try it in a browser
 
-## Try it without sharing a file
+Open **Try-Knack.html** from a [demo build](docs/setup.md#build-from-source). Choose **Try 12 examples** and then **Sort messages**. Check the six flagged messages and save a CSV. The trained model lives inside the file. You can disconnect from the internet and use it again.
 
-Get the [demo files](https://github.com/sankalp-nagaonkar/Knack/releases) or [build them from source](docs/setup.md#build-from-source).
+No Knack account, Python installation or technical knowledge required for the browser demo. Only open a file you trust. This is a private preview, not a published download.
 
-- **Mac:** Unzip `Knack-Mac-demo.zip` and open **Try Knack.command**. It uses an existing Python 3.12 or 3.13. Try typing *How do I change my PIN?* The launcher needs no network or account.
-- **Claude Desktop on Mac:** [Install the experimental extension](docs/setup.md#claude-desktop-on-mac) and ask **“Try Knack with the public sample. Show me what it got wrong.”**
-- **Codex:** [Connect the local tools](docs/setup.md#codex) and ask the same question. In a new conversation, ask **“Use card-mail on demo:inbox. Don't retrain it.”**
+## Teach it a new job
 
-Prefer the terminal? From this checkout, with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+1. **Describe the decision.** Connect the [local tools](docs/setup.md) and tell your assistant which answers are allowed. Or ask it to try the public example first. There's also a [Mac launcher](docs/setup.md#mac-demo).
+2. **Show it how you decide.** Choose a folder of past decisions, or ask for a [private review sheet](docs/review.md). Knack can find supported files in that folder. Fill in only the choices you know. No need to paste the messages into chat.
+3. **Check the mistakes.** Knack compares small models on your CPU. It holds back examples for a separate test. If the winner misses your goal or asks for help on every example, you get a report instead of a new model.
+4. **Take it with you.** Open `Sort.html` from the saved model folder, or copy `model.json` and `predict.py` together. In a fresh chat, ask the assistant to run a whole file without retraining. You can [test the same model on new decisions](docs/assessment.md).
+
+From a checkout with [uv](https://docs.astral.sh/uv/getting-started/installation/), build the sample yourself:
 
 ```sh
 uv run --locked knack demo --interactive
 ```
 
-## What you get
+The first install may download Python and packages. The default sorter needs **no pretrained weights, GPU or per-message AI service**.
 
-The demo learns from 443 public [BANKING77](docs/samples.md) messages in three categories. The selected model is **10,977 bytes**. Its first choice was right on **86 of 87** held-out messages. The wrong guess went to review. That's a small, deliberately narrow test, not a result for all 77 topics or your inbox.
+## What worked in testing
 
-Open **Knack Results** in your chosen folder:
+The demo learned from a three-category subset of [BANKING77](docs/samples.md): 269 messages for training, 87 for model selection and 87 for testing. Its **10,977-byte** model got **86 of 87** test messages right. It mistook one refund for a PIN question and flagged it for review. The practice inbox is separate and has no accuracy score.
 
-| File | What it's for |
+On a second check using the official test file, both the default sorter and an optional Laya model trained from scratch got **118 of 119** unseen messages right. Only the default sorter flagged its error. These results are about three categories, not all 77 topics or your files.
+
+## Other ways to use Knack
+
+| What you have | What you can do |
 | --- | --- |
-| A fresh CSV | Every new message, the suggested category and whether to check it. The input stays untouched. |
-| `model.json` and `predict.py` | Learned weights and a runner. Copy the pair to another computer with Python. No Knack or assistant needed. |
-| `report.json` | Where the labels came from, how the candidates compared and which mistakes the model made. |
+| Text and human decisions | Compare compact classifiers, optionally including TuiML. Start with ten distinct messages per category, preferably many more. |
+| Text but no labels | Ask for a blank review sheet. With a separate local Laya checkpoint, get [System 1 suggestions](docs/recipes.md#suggest-choices-without-training) without fitting anything. Suggestions are never labels. |
+| Two to six fixed text categories with verified labels | [Train your own small Laya classifier](docs/recipes.md#train-a-fixed-choice-text-model) from scratch and keep the checkpoint. |
+| Labeled images and a local SmolVLM base | [Fine-tune an image sorter](docs/recipes.md#fine-tune-an-image-sorter) with LoRA. Keep the adapter and the matching base. |
+| A task outside these recipes | [Search 18 official Hugging Face skills](docs/hf-skills.md) offline. Export only what you want to inspect and use manually. |
 
-## Teach it your task
+Optional engines require extra setup. The frozen Laya and SmolVLM workflows have been exercised with test checkpoints, not evaluated for quality with the public pretrained weights. No GPU provider, recording or automatic public dataset search is built in.
 
-Put a copy of your past decisions in a dedicated local folder. Knack recognizes common message and category columns in CSV, TSV and JSONL. Have only messages? Start with a text file and [review a few rows at a time](docs/demo.md#starting-without-labels). You can also give your assistant real examples you are comfortable sharing in chat.
+**Local models don't make the chat private.** File names, counts and anything you type may reach your assistant provider. Knack's tools omit private messages and replace private label names with numbers. Models can reveal vocabulary. [Privacy and limits](SECURITY.md)
 
-Knack checks for at least ten distinct examples per category. That's enough to try, not enough to promise good results. It keeps validation separate from testing. If the quality target is missed, you get the evidence rather than a new model.
+[Walkthrough](docs/demo.md) · [Setup](docs/setup.md) · [Evaluation](docs/learning.md) · [Verified clients and gaps](docs/status.md) · [Contribute](CONTRIBUTING.md)
 
-**Local models don't make the chat private.** File names, aggregate results and what you type may reach your assistant provider. Message text stays out of Knack's tool results. Keep the model private too: its vocabulary can reveal words from the input. [Privacy and limits](SECURITY.md)
-
-[Demo walkthrough](docs/demo.md) · [Setup and client support](docs/setup.md) · [How models are chosen](docs/learning.md) · [Contribute](CONTRIBUTING.md)
-
-Knack is independent and [MIT licensed](LICENSE). The optional training engine uses [TuiML](https://github.com/tuiml/tuiml). The sample adapts data by PolyAI under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Third-party notices](THIRD_PARTY_NOTICES.md)
+Knack is independent and [MIT licensed](LICENSE). The sample adapts PolyAI data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Third-party notices](THIRD_PARTY_NOTICES.md)

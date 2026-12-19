@@ -22,7 +22,9 @@ def workspace(tmp_path: Path) -> tuple[Workspace, Path, bytes]:
 
 
 def _prepare(ws: Workspace, source: Path) -> tuple[dict, Path, list[list[str]]]:
-    review = sources.prepare_review(ws, source.name, ["Delivery", "Payment"])
+    review = sources.prepare_review(
+        ws, source.name, ["Delivery", "Payment"], review_scope="routing"
+    )
     path = source.parent / review["file"]
     rows = list(csv.reader(io.StringIO(ws.load(review["file"]).decode(), newline="")))
     assert rows[0] == ["row", "message", "current_label", "decision", "review_id"]
@@ -36,7 +38,7 @@ def _save(path: Path, rows: list[list[str]], *, bom: bool = False, newline: str 
 
 
 def _records(ws: Workspace, source: Path) -> list[str]:
-    data = sources.resolve(ws, source.name)
+    data = sources.resolve(ws, source.name, review_scope="routing")
     return ws.children(f".knack/labels/{data.fingerprint}")
 
 
@@ -53,7 +55,7 @@ def test_import_records_only_explicit_decisions(workspace, newline: str):
     _save(path, [rows[0], *reversed(rows[1:])], bom=True, newline=newline)
 
     result = sources.import_review(Workspace(source.parent), review["review_id"])
-    assert result == sources.resolve(ws, source.name).preview()
+    assert result == sources.resolve(ws, source.name, review_scope="routing").preview()
     assert result["human_reviewed"] == 1
     assert result["labels"] == {"Delivery": 1, "Payment": 2}
     assert "Private" not in json.dumps(result) and "=private" not in json.dumps(result)
@@ -193,7 +195,7 @@ def test_stale_decisions_do_not_overwrite_a_later_correction(workspace):
     with pytest.raises(KnackError, match="decision was recorded"):
         sources.import_review(ws, review["review_id"])
     assert _records(ws, source) == records
-    assert sources.resolve(ws, source.name).preview() == later
+    assert sources.resolve(ws, source.name, review_scope="routing").preview() == later
 
     first[3] = ""  # A history change on a skipped row does not block unrelated choices.
     _save(path, rows)
@@ -202,17 +204,17 @@ def test_stale_decisions_do_not_overwrite_a_later_correction(workspace):
         sources.import_review(ws, review["review_id"])
 
 
-def test_legacy_review_still_supports_confirmation(workspace):
+def test_ambiguous_legacy_review_fails_closed(workspace):
     ws, source, _ = workspace
     review, path, rows = _prepare(ws, source)
     record = source.parent / ".knack" / "reviews" / f"{review['review_id']}.json"
     old_metadata = json.loads(record.read_bytes())
-    for key in ("digest", "decision_versions"):
+    for key in ("digest", "decision_versions", "review_scope"):
         del old_metadata[key]
     record.write_bytes(sources.encode(old_metadata))
     _save(path, [row[:3] for row in rows])
     with pytest.raises(KnackError, match="older sheet"):
         sources.import_review(ws, review["review_id"])
-    result = sources.confirm_labels(ws, review["review_id"], {"1": "Payment"})
-    assert result["human_reviewed"] == 1
-    assert result["labels"] == {"Delivery": 1, "Payment": 2}
+    with pytest.raises(KnackError, match="no decision scope"):
+        sources.confirm_labels(ws, review["review_id"], {"1": "Payment"})
+    assert _records(ws, source) == []

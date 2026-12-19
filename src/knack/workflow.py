@@ -5,11 +5,13 @@ import json
 import math
 from collections import Counter
 from importlib.resources import files
+from time import perf_counter
 from typing import Literal
 
-from . import learning, predict
+from . import advanced, assessment, learning, predict
 from .errors import KnackError
 from .files import Workspace, csv_bytes
+from .portable import portable_page
 from .sources import (
     HISTORY,
     INBOX,
@@ -23,7 +25,7 @@ from .sources import (
     stamp,
 )
 
-Backend = Literal["auto", "builtin", "tuiml"]
+Backend = Literal["auto", "builtin", "tuiml", "system1", "vision"]
 REGISTRY = ".knack/models"
 DEMO_NAME = "card-mail"
 DEMO_TASK = "Sort card messages into Delivery, PIN or Refund. Flag uncertain messages."
@@ -34,10 +36,11 @@ def preview(
     source: str | None = None,
     text_column: str | None = None,
     label_column: str | None = None,
+    review_scope: str | None = None,
 ) -> dict:
     if not source:
         return catalog(ws)
-    return resolve(ws, source, text_column, label_column).preview()
+    return resolve(ws, source, text_column, label_column, review_scope=review_scope).preview()
 
 
 def _folder(key: str, version: str) -> str:
@@ -68,6 +71,7 @@ def list_models(ws: Workspace, name: str | None = None) -> dict:
                     "name": key,
                     "version": version,
                     "folder": _folder(key, version),
+                    "recipe": receipt.get("recipe", "text"),
                     "macro_f1": receipt["macro_f1"],
                     "bytes": receipt["bytes"],
                 }
@@ -96,6 +100,25 @@ def _evidence(report: dict) -> dict:
     return result
 
 
+def _failure(report: dict) -> str:
+    tested = report["test"]
+    stage = "holdout" if tested is not None else "validation"
+    results = [tested] if tested is not None else [c["validation"] for c in report["candidates"]]
+    if all(row["review_rate"] == 1 for row in results):
+        return f"Every {stage} example needed human review. No decisions could be automated."
+    if any(row["macro_f1"] >= report["min_f1"] for row in results):
+        return f"The only models that met the {stage} score flagged every example for review."
+    return f"No model reached the required macro F1 on {stage} examples."
+
+
+def _data(ws, recipe, source, text_column, label_column=None, review_scope=None):
+    if recipe == "vision" and (
+        source in (HISTORY, INBOX) or source.startswith("lesson:") or review_scope
+    ):
+        raise KnackError("Use an approved local file of image paths, not a lesson or text review.")
+    return resolve(ws, source, text_column, label_column, review_scope=review_scope)
+
+
 def fit_and_evaluate(
     ws: Workspace,
     name: str,
@@ -105,6 +128,8 @@ def fit_and_evaluate(
     text_column: str | None = None,
     label_column: str | None = None,
     backend: Backend = "auto",
+    epochs: int = 1,
+    review_scope: str | None = None,
 ) -> dict:
     """Only publish complete, passing models; record the source of their labels."""
     key = slug(name)
@@ -114,14 +139,31 @@ def fit_and_evaluate(
         raise KnackError("Choose a minimum macro F1 between zero and one.")
     if source == INBOX:
         raise KnackError("The sample inbox is for prediction only. Use demo:history to train.")
-    data = resolve(ws, source, text_column, label_column)
+    if backend != "vision" and epochs != 1:
+        raise KnackError("Only vision accepts custom epochs.")
+    data = _data(ws, backend, source, text_column, label_column, review_scope)
+    # For images, path spelling does not tell us whether two inputs are different.
+    batch = advanced.inputs(ws, backend, data.rows, labeled_only=True)
+    data.rows = batch.rows
     info = data.preview()
     if not info["ready_to_try"]:
         return {"status": "more_labels_needed", **info}
     labeled = [(text, label) for text, label in data.rows if label is not None]
-    model, report = learning.fit(labeled, min_f1=min_f1, backend=backend)
+    if backend in advanced.ENGINES:
+        artifacts, config, report = advanced.train(backend, batch, task.strip(), min_f1, epochs)
+        recipe = backend
+    else:
+        recipe = "text"
+        model, report = learning.fit(labeled, min_f1=min_f1, backend=backend)
+        artifacts = None
+        if model is not None:
+            payload = json.dumps(
+                model, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ).encode()
+            artifacts = {"model.json": payload}
     result = {
         "name": key,
+        "recipe": recipe,
         "excluded_unlabeled": info["unlabeled"],
         "min_f1": min_f1,
         **_evidence(report),
@@ -131,9 +173,11 @@ def fit_and_evaluate(
         "name": key,
         "version": version,
         "task": task.strip(),
+        "recipe": recipe,
         "source": source,
         "text_column": text_column,
         "label_column": label_column,
+        "review_scope": review_scope,
         "fingerprint": data.fingerprint,
         "provenance": data.provenance,
         "human_reviewed": data.confirmed,
@@ -142,11 +186,14 @@ def fit_and_evaluate(
         "evaluation": report,
     }
     if source == HISTORY:
+        if report["test"]:
+            result["test"]["mistakes"] = report["test"]["mistakes"]
         card["data_credit"] = json.loads(
             files("knack").joinpath("samples", "source.json").read_text(encoding="utf-8")
         )
-    if model is None:
+    if artifacts is None:
         path = f"{RESULTS}/evaluation-{key}-{version}.json"
+        result["reason"] = card["reason"] = _failure(report)
         ws.save(path, encode(card))
         return {
             "status": "target_missed",
@@ -155,55 +202,163 @@ def fit_and_evaluate(
             "next": "No new model saved. Check category overlap and collect fresh labels before retrying.",
         }
     folder = _folder(key, version)
-    payload = json.dumps(model, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
-    digest = hashlib.sha256(payload).hexdigest()
-    card.update({"model_sha256": digest, "model_bytes": len(payload)})
-    ws.save(f"{folder}/model.json", payload)
-    ws.save(f"{folder}/predict.py", files("knack").joinpath("predict.py").read_bytes())
+    weights_bytes = sum(map(len, artifacts.values()))
+    if recipe == "text":
+        card.update({"model_sha256": _sha(payload), "model_bytes": len(payload)})
+        ws.save(f"{folder}/predict.py", files("knack").joinpath("predict.py").read_bytes())
+        ws.save(f"{folder}/Sort.html", portable_page(key, model, report, demo=source == HISTORY))
+        result["browser"] = f"{folder}/Sort.html"
+        instructions = (
+            "Open Sort.html in a recent browser. It works without a connection.\n"
+            "Or, with Python 3.12, in this folder run:\n"
+            '  python3 -I -S predict.py model.json "A new message goes here"\n'
+            "Neither method needs Knack, an assistant or third-party packages."
+        )
+    else:
+        artifacts["recipe.json"] = encode(config)
+        instructions = (
+            f"Use the Knack {recipe} extra in the original workspace.\n"
+            f"  knack --workspace FOLDER run {key} NEW_FILE --version {version}\n"
+            "Keep recipe.json and the accompanying safetensors files together."
+        )
+        if recipe == "vision":
+            instructions += (
+                "\nThis is a LoRA adapter, not the base model. Set KNACK_SMOLVLM_DIR"
+                " to the same trusted base. Use a list of image paths for NEW_FILE."
+            )
+    hashes = {name: _sha(content) for name, content in artifacts.items()}
+    card["files_sha256"] = hashes
+    for filename, content in artifacts.items():
+        ws.save(f"{folder}/{filename}", content)
     ws.save(f"{folder}/report.json", encode(card))
     ws.save(
         f"{folder}/README.txt",
         (
-            b"This is your Knack text sorter.\n\n"
-            b"Keep this whole folder private. A learned vocabulary can reveal sensitive words.\n"
-            b"report.json records the source of the labels, test scores and mistakes.\n"
-            b"Only use copies you trust. With Python 3.12, in this folder run:\n\n"
-            b'  python3 -I -S predict.py model.json "A new message goes here"\n\n'
-            b"No Knack, assistant, network or third-party packages are needed.\n"
-            b"A score is not a guarantee. Check anything marked for review.\n"
-        ),
+            "This is your Knack sorter. Keep the whole folder private.\n"
+            "Models can reveal sensitive information. Only open files you trust.\n"
+            "report.json records the source of the labels, test scores and mistakes.\n\n"
+            f"{instructions}\n\nA score is not a guarantee. Check any row marked for review.\n"
+        ).encode(),
     )
-    # This is the commit point. Never select partially written models as latest.
-    ws.save(
-        f"{REGISTRY}/{key}/{version}/receipt.json",
-        encode(
-            {
-                "sha256": digest,
-                "bytes": len(payload),
-                "macro_f1": report["test"]["macro_f1"],
-            }
-        ),
-    )
+    index = assessment.index_bytes(labeled)
+    ws.save(_index_path(key, version), index)
+    # Nothing in the version registry until weights, report and private index exist.
+    receipt = {
+        "recipe": recipe,
+        "files": hashes,
+        "index_sha256": _sha(index),
+        "bytes": weights_bytes,
+        "macro_f1": report["test"]["macro_f1"],
+    }
+    if recipe == "text":
+        receipt["sha256"] = hashes["model.json"]
+    ws.save(f"{REGISTRY}/{key}/{version}/receipt.json", encode(receipt))
     return {
         "status": "saved",
         **result,
         "version": version,
         "folder": folder,
-        "model_bytes": len(payload),
+        "model_bytes": weights_bytes,
         "report": f"{folder}/report.json",
         "next": "Use this saved model on a different file. Check flagged rows yourself.",
     }
 
 
-def load_model(ws: Workspace, name: str, version: str | None = None) -> tuple[str, dict]:
-    key = slug(name)
+def _sha(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def _index_path(key: str, version: str) -> str:
+    return f".knack/indexes/{key}/{version}.bin"
+
+
+def _restore(ws: Workspace, key: str, version: str | None) -> tuple[str, dict, dict, dict]:
     version, receipt = _lookup(ws, key, version)
-    payload = ws.load(f"{_folder(key, version)}/model.json")
-    if hashlib.sha256(payload).hexdigest() != receipt["sha256"]:
-        raise KnackError(
-            "This model has changed. Restore a trusted copy or use an earlier version."
-        )
-    return version, json.loads(payload)
+    folder = _folder(key, version)
+    recipe = receipt.get("recipe", "text")
+    if recipe == "text":
+        expected = {"model.json": receipt["sha256"]}  # Includes 0.1 exports.
+    else:
+        if recipe == "vision":
+            required = {"adapter_config.json", "adapter_model.safetensors"}
+        elif recipe == "system1":
+            from .laya_engine import _FILES
+
+            required = set(_FILES)
+        else:
+            raise KnackError("Unknown model recipe. Choose a trusted version.")
+        expected = receipt["files"]
+        if set(expected) != required | {"recipe.json"}:
+            raise KnackError("Incomplete model receipt. Restore a trusted version.")
+    artifacts = {}
+    for name, digest in expected.items():
+        payload = ws.load(f"{folder}/{name}")
+        if _sha(payload) != digest:
+            raise KnackError(
+                "This model has changed. Restore a trusted copy or use an earlier version."
+            )
+        artifacts[name] = payload
+    config = json.loads(artifacts.pop("model.json" if recipe == "text" else "recipe.json"))
+    return version, receipt, config, artifacts
+
+
+def load_model(ws: Workspace, name: str, version: str | None = None) -> tuple[str, dict]:
+    version, receipt, model, _ = _restore(ws, slug(name), version)
+    if receipt.get("recipe", "text") != "text":
+        raise KnackError("Use run with a batch file for this model.")
+    return version, model
+
+
+def _predict(recipe: str, artifacts: dict, config: dict, batch: advanced.Batch, texts: list[str]):
+    if recipe == "text":
+        return [predict.predict(config, text) for text in texts]
+    return advanced.decide(recipe, artifacts, config, batch, texts)
+
+
+def assess_saved(
+    ws: Workspace,
+    name: str,
+    source: str,
+    version: str | None = None,
+    text_column: str | None = None,
+    label_column: str | None = None,
+    review_scope: str | None = None,
+) -> dict:
+    """Evaluate frozen weights only on labeled inputs absent during fitting."""
+    key = slug(name)
+    version, receipt, config, artifacts = _restore(ws, key, version)
+    if "index_sha256" not in receipt:
+        raise KnackError("This older version lacks an assessment index. Train a new version first.")
+    index = ws.load(_index_path(key, version))
+    if _sha(index) != receipt["index_sha256"]:
+        raise KnackError("The assessment index changed. Restore this version's original index.")
+    recipe = receipt["recipe"]
+    data = _data(ws, recipe, source, text_column, label_column, review_scope)
+    batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
+    rows, counts = assessment.fresh_rows(config["labels"], index, batch.rows)
+    start = perf_counter()
+    decisions = _predict(recipe, artifacts, config, batch, [text for text, _ in rows])
+    test = learning.metrics(config["labels"], rows, decisions, perf_counter() - start)
+    path = f"{RESULTS}/assessment-{key}-{stamp()}.json"
+    evidence = assessment.summary(counts, test)
+    ws.save(
+        path,
+        encode(
+            {
+                "name": key,
+                "version": version,
+                "source": source,
+                "review_scope": review_scope,
+                "human_reviewed": data.confirmed,
+                "provenance": data.provenance,
+                "files_sha256": receipt["files"],
+                **evidence,
+            }
+        ),
+    )
+    # Mistakes include raw labels. Only report these inside the approved folder.
+    test.pop("mistakes")
+    return {"name": key, "version": version, "report": path, **evidence}
 
 
 def run_saved(
@@ -214,13 +369,15 @@ def run_saved(
     text_column: str | None = None,
 ) -> dict:
     key = slug(name)
-    version, model = load_model(ws, key, version)
-    data = resolve(ws, source, text_column)
+    version, receipt, config, artifacts = _restore(ws, key, version)
+    recipe = receipt.get("recipe", "text")
+    data = _data(ws, recipe, source, text_column)
+    batch = advanced.inputs(ws, recipe, data.rows)
+    predictions = _predict(recipe, artifacts, config, batch, [text for text, _ in batch.rows])
     output = []
     reviewed = 0
     counts = Counter()
-    for number, (text, _) in enumerate(data.rows, 1):
-        prediction = predict.predict(model, text)
+    for number, ((text, _), prediction) in enumerate(zip(data.rows, predictions, strict=True), 1):
         label = prediction["label"]
         if prediction["review"]:
             reviewed += 1
@@ -236,7 +393,8 @@ def run_saved(
             ]
         )
     path = f"{RESULTS}/{key}-{stamp()}.csv"
-    ws.save(path, csv_bytes(["row", "message", "action", "suggested_category", "score"], output))
+    input_name = "image" if recipe == "vision" else "message"
+    ws.save(path, csv_bytes(["row", input_name, "action", "suggested_category", "score"], output))
     return {
         "name": key,
         "version": version,

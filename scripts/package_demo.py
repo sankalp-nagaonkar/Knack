@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import subprocess
+import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -12,6 +15,20 @@ ENGINE = (
     "__init__.py",
     "__main__.py",
     "cli.py",
+    "advanced.py",
+    "assessment.py",
+    "hf_models.py",
+    "checkpoints.json",
+    "hf_skills.py",
+    "laya_engine.py",
+    "_laya.py",
+    "system_one.py",
+    "vision_engine.py",
+    "portable.py",
+    "web/predict.js",
+    "web/sort.js",
+    "web/sort.css",
+    "web/sort.html",
     "errors.py",
     "files.py",
     "learning.py",
@@ -65,11 +82,36 @@ def build(output: Path) -> None:
             "__main__.py": b"from knack.cli import main\nraise SystemExit(main())\n",
         },
     )
+    # The ready-to-use HTML is built by the exact zipapp we ship. No external
+    # workspace, user inputs, optional dependencies or non-deterministic paths.
+    with tempfile.TemporaryDirectory() as scratch:
+        workspace = Path(scratch).resolve()
+        result = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    str((output / "Knack.pyz").absolute()),
+                    "--workspace",
+                    str(workspace),
+                    "--json",
+                    "demo",
+                    "--backend",
+                    "builtin",
+                ],
+                cwd=workspace,
+                timeout=30,
+            )
+        )
+        browser = workspace / result["training"]["browser"]
+        (output / "Try-Knack.html").write_bytes(browser.read_bytes())
     archive(
         output / "Knack-Mac-demo.zip",
         {
             "Knack/Try Knack.command": (ROOT / "desktop/Try Knack.command").read_bytes(),
             "Knack/Knack.pyz": (output / "Knack.pyz").read_bytes(),
+            "Knack/Try-Knack.html": (output / "Try-Knack.html").read_bytes(),
             **{f"Knack/{name}": data for name, data in notices.items()},
         },
     )

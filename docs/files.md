@@ -29,6 +29,12 @@ are trimmed. Blank text in a structured record and other malformed nonblank reco
 fail the read instead of producing a partial training set. Errors include line numbers
 when useful, not your messages, labels, or paths.
 
+## Images and reviews
+
+For the [optional vision recipe](recipes.md#fine-tune-an-image-sorter), use an approved local file with workspace-relative PNG or JPEG paths as the text field. Set `text_column` for a heading like `image`. File discovery and ordinary text previews do not open the referenced images. Use a separate verified label column for training and assessment; text corrections are never applied to images.
+
+A [text review](review.md) applies only to the exact bytes, relative name, selected columns and decision scope used when preparing it. Different line endings or even changing from inferred to explicit field names requires a fresh review. Plain reads don't include those decisions.
+
 ## Discovery and outputs
 
 `discover()` searches subfolders and returns sorted relative names for supported visible

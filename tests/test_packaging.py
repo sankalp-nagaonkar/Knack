@@ -27,7 +27,7 @@ def package(folder):
 def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_path):
     package(tmp_path)
     first = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
-    assert set(first) == {"Knack.mcpb", "Knack.pyz", "Knack-Mac-demo.zip"}
+    assert set(first) == {"Knack.mcpb", "Knack.pyz", "Knack-Mac-demo.zip", "Try-Knack.html"}
     package(tmp_path)
     assert first == {file.name: file.read_bytes() for file in tmp_path.iterdir()}
     with ZipFile(tmp_path / "Knack.mcpb") as bundle:
@@ -47,6 +47,14 @@ def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_p
             manifest["icon"],
             "uv.lock",
             "src/knack/samples/source.json",
+            "src/knack/checkpoints.json",
+            "src/knack/web/predict.js",
+            "src/knack/web/sort.js",
+            "src/knack/web/sort.css",
+            "src/knack/web/sort.html",
+            "src/knack/vision_engine.py",
+            "src/knack/laya_engine.py",
+            "src/knack/hf_skills.py",
             "LICENSE",
             "THIRD_PARTY_NOTICES.md",
         ]:
@@ -83,6 +91,13 @@ def test_zipapp_needs_neither_installed_packages_nor_checkout(tmp_path):
     assert "run card-mail NEW_FILE" in trained["training"]["next"]
     assert "run_saved" not in trained["training"]["next"]
     assert trained["training"]["candidates"] == 2
+    assert (tmp_path / "Knack Demo" / trained["training"]["browser"]).read_bytes() == (
+        tmp_path / "Try-Knack.html"
+    ).read_bytes()
+    catalog = json.loads(
+        subprocess.check_output([*cmd, "skills"], cwd=tmp_path, env=env, timeout=20)
+    )
+    assert len(catalog["skills"]) == 18
     assert batch["rows"] == 12 and (tmp_path / "Knack Demo" / batch["file"]).exists()
 
 
@@ -90,6 +105,7 @@ def test_mac_demo_opens_interactive_offline_model(tmp_path):
     package(tmp_path)
     with ZipFile(tmp_path / "Knack-Mac-demo.zip") as demo:
         assert demo.getinfo("Knack/Try Knack.command").external_attr >> 16 & 0o111
+        assert demo.read("Knack/Try-Knack.html") == (tmp_path / "Try-Knack.html").read_bytes()
         demo.extractall(tmp_path)
     binary = tmp_path / f"python{sys.version_info.major}.{sys.version_info.minor}"
     binary.symlink_to(sys.executable)

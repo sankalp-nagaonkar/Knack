@@ -2,17 +2,19 @@
 
 import csv
 import hashlib
+import io
 import json
 import random
 import re
 import secrets
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.resources import files
 
 from .errors import KnackError
-from .files import Workspace, csv_bytes
+from .files import Workspace, _table_lines, csv_bytes
 from .learning import normalized_key
 
 HISTORY = "demo:history"
@@ -21,6 +23,8 @@ RESULTS = "Knack Results"
 MIN_PER_LABEL = 10
 MAX_LABELS = 100
 MAX_LESSON = 5000
+_REVIEW_COLUMNS = ["row", "message", "current_label", "decision", "review_id"]
+_REVIEW_BYTES = 4 * 1024 * 1024  # Fits 50 messages of 16,384 four-byte characters each.
 
 
 def stamp() -> str:
@@ -28,7 +32,7 @@ def stamp() -> str:
 
 
 def check_version(value: str) -> str:
-    if not re.fullmatch(r"[0-9]{8}T[0-9]{12}Z-[a-f0-9]{8}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{8}T[0-9]{12}Z-[a-f0-9]{8}", value):
         raise KnackError("Use a version or review ID returned by Knack.")
     return value
 
@@ -117,6 +121,7 @@ class Data:
     fingerprint: str
     confirmed: int
     provenance: str
+    decision_versions: dict[str, str] = field(default_factory=dict)
 
     def preview(self) -> dict:
         result = summary(self.rows)
@@ -191,7 +196,7 @@ def resolve(
     if source in (HISTORY, INBOX):
         return Data(source, rows, fingerprint, 0, provenance)
     path = f".knack/labels/{fingerprint}"
-    confirmed = set()
+    versions = {}
     for version in ws.children(path):
         record = read_record(ws, f"{path}/{check_version(version)}/decisions.json")
         for row, label in record["decisions"].items():
@@ -199,8 +204,29 @@ def resolve(
             if index not in range(len(rows)):
                 raise KnackError("A saved decision no longer matches this source.")
             rows[index] = (rows[index][0], category(label))
-            confirmed.add(index)
-    return Data(source, rows, fingerprint, len(confirmed), provenance)
+            versions[str(index + 1)] = version
+    return Data(source, rows, fingerprint, len(versions), provenance, versions)
+
+
+def _review_rows(payload: bytes) -> Iterator[list[str]]:
+    if len(payload) > _REVIEW_BYTES:
+        raise KnackError("The review sheet is too large. Prepare a new sheet.")
+    try:
+        with io.StringIO(payload.decode("utf-8-sig"), newline="") as stream:
+            reader = csv.reader(_table_lines(stream, ","), strict=True)
+            if next(reader, None) != _REVIEW_COLUMNS:
+                raise KnackError("Keep the original review columns. Save as a UTF-8 CSV.")
+            yield from reader
+    except (UnicodeDecodeError, csv.Error):
+        raise KnackError("Save the review sheet as a valid UTF-8 CSV and try again.") from None
+
+
+def _review_digest(rows: list[list[str]]) -> str:
+    # Bind the displayed, formula-escaped cells, not their CSV quoting or row order.
+    fixed = sorted(
+        [cell.replace("\r\n", "\n").replace("\r", "\n") for cell in row[:3]] for row in rows
+    )
+    return hashlib.sha256(encode(fixed)).hexdigest()
 
 
 def prepare_review(
@@ -239,14 +265,13 @@ def prepare_review(
     )
     review = stamp()
     sheet = f"{RESULTS}/review-{review}.csv"
-    ws.save(
-        sheet,
-        csv_bytes(
-            ["row", "message", "current_label"],
-            [[str(i + 1), data.rows[i][0], data.rows[i][1] or ""] for i in chosen],
-        ),
-    )
     ids = [str(i + 1) for i in chosen]
+    payload = csv_bytes(
+        _REVIEW_COLUMNS,
+        [[str(i + 1), data.rows[i][0], data.rows[i][1] or "", "", review] for i in chosen],
+    )
+    digest = _review_digest(list(_review_rows(payload)))
+    ws.save(sheet, payload)
     ws.save(
         f".knack/reviews/{review}.json",
         encode(
@@ -257,6 +282,8 @@ def prepare_review(
                 "fingerprint": data.fingerprint,
                 "rows": ids,
                 "categories": options,
+                "digest": digest,
+                "decision_versions": {row: data.decision_versions.get(row) for row in ids},
             }
         ),
     )
@@ -265,7 +292,10 @@ def prepare_review(
         "file": sheet,
         "rows": ids,
         "categories": options,
-        "next": "Open the local sheet. Reply with row numbers and choices, not message text. Skip uncertain rows.",
+        "next": (
+            "Open the local sheet. Fill only the decision column, save in place, then ask to import "
+            "the review ID. Or reply with row numbers and choices, not message text. Skip uncertain rows."
+        ),
     }
 
 
@@ -284,3 +314,51 @@ def confirm_labels(ws: Workspace, review_id: str, decisions: dict[str, str]) -> 
     )
     updated = resolve(ws, sheet["source"], sheet["text_column"], sheet["label_column"])
     return updated.preview()
+
+
+def import_review(ws: Workspace, review_id: str) -> dict:
+    """Import explicit decisions from a locally edited review sheet, never from hints."""
+    review = check_version(review_id)
+    sheet = read_record(ws, f".knack/reviews/{review}.json")
+    if "digest" not in sheet:
+        raise KnackError("This older sheet cannot be imported. Prepare a new sheet.")
+    expected = set(sheet["rows"])
+    seen = set()
+    rows = []
+    decisions = {}
+    for cells in _review_rows(ws.load(f"{RESULTS}/review-{review}.csv")):
+        if len(cells) != len(_REVIEW_COLUMNS) or cells[4] != review:
+            raise KnackError(
+                "Use the original CSV for this review ID and edit only decision cells."
+            )
+        row, _, _, decision, _ = cells
+        if row not in expected or row in seen:
+            raise KnackError("Keep all the original review rows and row numbers exactly once.")
+        seen.add(row)
+        rows.append(cells)
+        if decision:
+            if decision not in sheet["categories"]:
+                raise KnackError("Use exact category names in decision cells, or leave them blank.")
+            decisions[row] = decision
+    if seen != expected or _review_digest(rows) != sheet["digest"]:
+        raise KnackError("Review rows are missing or changed. Edit only the decision column.")
+    if not decisions:
+        raise KnackError("Fill at least one decision cell before importing the review.")
+
+    data = resolve(ws, sheet["source"], sheet["text_column"], sheet["label_column"])
+    if data.fingerprint != sheet["fingerprint"]:
+        raise KnackError("The input changed. Prepare a new sheet so the row numbers match.")
+    if any(data.decision_versions.get(row) != sheet["decision_versions"][row] for row in decisions):
+        raise KnackError(
+            "A decision was recorded after this sheet was prepared. Prepare a new sheet."
+        )
+    for row, label in decisions.items():
+        index = int(row) - 1
+        data.rows[index] = (data.rows[index][0], label)
+    data.confirmed += len(decisions.keys() - data.decision_versions.keys())
+    result = data.preview()
+    ws.save(
+        f".knack/labels/{data.fingerprint}/{stamp()}/decisions.json",
+        encode({"review_id": review, "decisions": decisions}),
+    )
+    return result

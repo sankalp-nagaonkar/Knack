@@ -119,13 +119,19 @@ def main() -> int:
             "models": workflow.list_models,
         }[action]
         result = command(ws, **args)
+        training = result.get("training", result)
+        if training.get("status") == "saved":
+            training["next"] = (
+                f"In this workspace, use run {training['name']} NEW_FILE with a different file. "
+                "Check flagged rows yourself."
+            )
         if not as_json and action == "demo" and "batch" in result:
             _print_demo(result, root)
             if interactive:
                 _try_messages(ws, result["training"])
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
-        status = result.get("training", result).get("status")
+        status = training.get("status")
         return 1 if status in ("more_labels_needed", "target_missed") else 0
     except KnackError as exc:
         print(f"Knack: {exc}", file=sys.stderr)

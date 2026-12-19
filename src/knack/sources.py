@@ -100,7 +100,7 @@ def catalog(ws: Workspace) -> dict:
             "task": "Route card support messages to Delivery, PIN or Refund.",
             "data": "Subset of PolyAI BANKING77 (CC BY 4.0), bundled for offline use.",
         },
-        "next": "Preview one source, try the sample, or collect real decisions with add_examples.",
+        "next": "Preview a file, try the sample, or share real examples with your connected assistant.",
     }
 
 
@@ -121,11 +121,11 @@ class Data:
     def preview(self) -> dict:
         result = summary(self.rows)
         if self.source == INBOX:
-            advice = "Use this illustrative inbox with run_saved. It has no ground truth."
+            advice = "Sort this illustrative inbox with a saved model. It has no ground truth."
         elif result["ready_to_try"]:
             advice = "Check that the labels are real past decisions, then fit and evaluate."
         elif result["unlabeled"]:
-            advice = "Prepare a private review sheet. Ask the person to choose each category."
+            advice = "Ask your connected assistant for a private review sheet, or provide labeled history."
         else:
             advice = (
                 "Collect at least ten distinct real examples for each of two or more categories."

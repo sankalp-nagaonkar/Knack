@@ -191,7 +191,7 @@ def fit_and_evaluate(
         "folder": folder,
         "model_bytes": len(payload),
         "report": f"{folder}/report.json",
-        "next": "Use run_saved with this name on a different file. Check reviewed rows yourself.",
+        "next": "Use this saved model on a different file. Check flagged rows yourself.",
     }
 
 

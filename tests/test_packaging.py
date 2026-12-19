@@ -80,6 +80,8 @@ def test_zipapp_needs_neither_installed_packages_nor_checkout(tmp_path):
         )
     )
     assert trained["training"]["version"] == batch["version"]
+    assert "run card-mail NEW_FILE" in trained["training"]["next"]
+    assert "run_saved" not in trained["training"]["next"]
     assert trained["training"]["candidates"] == 2
     assert batch["rows"] == 12 and (tmp_path / "Knack Demo" / batch["file"]).exists()
 

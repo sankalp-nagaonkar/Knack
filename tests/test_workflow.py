@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 import pytest
-from knack.files import Workspace
 
 from knack import sources, workflow
 from knack.errors import KnackError
+from knack.files import Workspace
 
 
 def test_anonymous_demo_and_real_portable_export(tmp_path):

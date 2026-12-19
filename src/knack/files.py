@@ -95,6 +95,8 @@ class Workspace:
             raise KnackError("Secure workspace access is not supported on this platform.")
         try:
             absolute = root.absolute()
+            if absolute.parent == absolute or absolute == Path.home():
+                raise KnackError("Choose a dedicated subfolder, not your home or system root.")
             anchor, *self._root_parts = absolute.parts
             if ".." in self._root_parts:
                 raise KnackError("Choose an existing workspace folder without parent steps.")

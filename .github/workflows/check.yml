@@ -1,0 +1,40 @@
+name: Check Knack
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Keep hosted builds opt-in for private checkouts.
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.8.16"
+      - name: Minimal locked installation
+        run: |
+          uv sync --locked
+          .venv/bin/ruff format --check .
+          .venv/bin/ruff check .
+          .venv/bin/pytest -q
+      - name: Exercise the actual extension launch command
+        run: |
+          .venv/bin/python scripts/package_demo.py
+          .venv/bin/python -m zipfile -e dist/Knack.mcpb "$RUNNER_TEMP/Knack extension"
+          KNACK_TEST_BUNDLE_ROOT="$RUNNER_TEMP/Knack extension" .venv/bin/pytest tests/test_mcp.py -q
+      - name: Check optional TuiML and wheel
+        run: |
+          uv sync --locked --extra tuiml
+          .venv/bin/python -c 'from tuiml.algorithms.bayesian import NaiveBayesMultinomialClassifier'
+          .venv/bin/pytest -q
+          uv build --wheel

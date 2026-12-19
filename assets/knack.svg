@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Knack, a folded K</title>
+  <rect x="6" y="6" width="244" height="244" rx="60" fill="#193C37"/>
+  <rect x="52" y="49" width="43" height="158" rx="13" fill="#FCF4DB"/>
+  <path d="M103 126 169 55Q174 49 183 49H211Q220 49 214 57L151 128Z" fill="#FDBF49"/>
+  <path d="M103 126 151 126 215 199Q221 207 212 207H178Q170 207 164 200Z" fill="#FCF4DB"/>
+  <path d="M103 126H151L167 144H118Z" fill="#D6C8A5"/>
+</svg>

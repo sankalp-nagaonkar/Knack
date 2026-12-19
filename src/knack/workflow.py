@@ -5,7 +5,6 @@ import json
 import math
 from collections import Counter
 from importlib.resources import files
-from pathlib import Path
 from typing import Literal
 
 from . import learning, predict
@@ -160,7 +159,7 @@ def fit_and_evaluate(
     digest = hashlib.sha256(payload).hexdigest()
     card.update({"model_sha256": digest, "model_bytes": len(payload)})
     ws.save(f"{folder}/model.json", payload)
-    ws.save(f"{folder}/predict.py", Path(predict.__file__).read_bytes())
+    ws.save(f"{folder}/predict.py", files("knack").joinpath("predict.py").read_bytes())
     ws.save(f"{folder}/report.json", encode(card))
     ws.save(
         f"{folder}/README.txt",
@@ -192,8 +191,19 @@ def fit_and_evaluate(
         "folder": folder,
         "model_bytes": len(payload),
         "report": f"{folder}/report.json",
-        "next": "Use run_saved with this name on a different file. Check reviewed rows yourself.",
+        "next": "Use this saved model on a different file. Check flagged rows yourself.",
     }
+
+
+def load_model(ws: Workspace, name: str, version: str | None = None) -> tuple[str, dict]:
+    key = slug(name)
+    version, receipt = _lookup(ws, key, version)
+    payload = ws.load(f"{_folder(key, version)}/model.json")
+    if hashlib.sha256(payload).hexdigest() != receipt["sha256"]:
+        raise KnackError(
+            "This model has changed. Restore a trusted copy or use an earlier version."
+        )
+    return version, json.loads(payload)
 
 
 def run_saved(
@@ -204,13 +214,7 @@ def run_saved(
     text_column: str | None = None,
 ) -> dict:
     key = slug(name)
-    version, receipt = _lookup(ws, key, version)
-    payload = ws.load(f"{_folder(key, version)}/model.json")
-    if hashlib.sha256(payload).hexdigest() != receipt["sha256"]:
-        raise KnackError(
-            "This model has changed. Restore a trusted copy or use an earlier version."
-        )
-    model = json.loads(payload)
+    version, model = load_model(ws, key, version)
     data = resolve(ws, source, text_column)
     output = []
     reviewed = 0

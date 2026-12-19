@@ -34,6 +34,30 @@ class Example(BaseModel):
     label: str
 
 
+def _private_summary(result: dict) -> dict:
+    """Never echo an input column through the label-count or evaluation fields.
+
+    A caller may have mapped a message or other sensitive column as the label.
+    The full category names remain in the local files.
+    """
+    summary = dict(result)
+    if "labels" in result:
+        aliases = {label: f"Category {i}" for i, label in enumerate(sorted(result["labels"]), 1)}
+        for field in ("labels", "needed_by_label"):
+            summary[field] = {aliases[label]: n for label, n in result[field].items()}
+    if "per_label" in result.get("test", {}):
+        test = result["test"]
+        summary["test"] = {
+            **test,
+            "per_label": {
+                f"Category {i}": metrics
+                for i, (_, metrics) in enumerate(sorted(test["per_label"].items()), 1)
+            },
+        }
+    summary["category_names"] = "Hidden in chat. See the original file or local report."
+    return summary
+
+
 def create_server(ws: Workspace) -> MCPServer:
     server = MCPServer("knack", title="Knack", instructions=INSTRUCTIONS, log_level="WARNING")
 
@@ -59,9 +83,12 @@ def create_server(ws: Workspace) -> MCPServer:
         source: str | None = None, text_column: str | None = None, label_column: str | None = None
     ) -> dict:
         """With permission, list input filenames in the chosen folder. Or give one relative
-        source, lesson:name or demo:history to see category names, counts and missing labels.
+        source, lesson:name or demo:history to see counts and missing labels.
         Specify column names only when needed. No message text is returned."""
-        return call(workflow.preview, source, text_column, label_column)
+        result = call(workflow.preview, source, text_column, label_column)
+        if not source or source in (sources.HISTORY, sources.INBOX):
+            return result
+        return _private_summary(result)
 
     @server.tool(structured_output=True, annotations=WRITE)
     def add_examples(name: str, examples: list[Example]) -> dict:
@@ -85,7 +112,7 @@ def create_server(ws: Workspace) -> MCPServer:
     def confirm_labels(review_id: str, decisions: dict[str, str]) -> dict:
         """Record only the user's explicit decisions for this review, e.g. {"12":"Delivery"}.
         No guesses. Skipped items remain unchanged. Never edits the input file."""
-        return call(sources.confirm_labels, review_id, decisions)
+        return _private_summary(call(sources.confirm_labels, review_id, decisions))
 
     @server.tool(structured_output=True, annotations=WRITE)
     def fit_and_evaluate(
@@ -99,9 +126,10 @@ def create_server(ws: Workspace) -> MCPServer:
         """Train compact text sorters locally from verified labels. Use a short English name
         and a plain-language task. min_f1 is the minimum macro F1 (0 to 1). Compare on
         validation data, test separately, save a version only if it qualifies."""
-        return call(
+        result = call(
             workflow.fit_and_evaluate, name, task, source, min_f1, text_column, label_column
         )
+        return result if source == sources.HISTORY else _private_summary(result)
 
     @server.tool(structured_output=True, annotations=READ)
     def list_models(name: str | None = None) -> dict:
@@ -114,7 +142,9 @@ def create_server(ws: Workspace) -> MCPServer:
     ) -> dict:
         """Sort a whole approved local file or demo:inbox with a saved model, latest by
         default. Writes a fresh CSV. Report how many need review and where to find them."""
-        return call(workflow.run_saved, name, source, version, text_column)
+        result = call(workflow.run_saved, name, source, version, text_column)
+        result["automatically_sorted"] = sum(result.pop("sorted").values())
+        return result
 
     return server
 

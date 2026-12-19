@@ -110,4 +110,25 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             assert demo["training"]["status"] == "saved"
             assert demo["batch"]["rows"] == 12
 
+            # A misidentified category column must not make local values visible in chat.
+            private = "message,label\n" + "".join(
+                f"{topic} item {i},CONFIDENTIAL {topic}\n"
+                for topic in ("books", "clothes")
+                for i in range(15)
+            )
+            (folder / "history.csv").write_text(private, encoding="utf-8")
+            counts = await call(other, "preview", source="history.csv")
+            assert counts["labels"] == {"Category 1": 15, "Category 2": 15}
+            swapped = await call(
+                other, "preview", source="history.csv", text_column="label", label_column="message"
+            )
+            assert "books item" not in json.dumps(swapped)
+            local = await call(
+                other, "fit_and_evaluate", name="shop", task="Sort products", source="history.csv"
+            )
+            assert local["status"] == "saved"
+            assert "CONFIDENTIAL" in (folder / local["report"]).read_text()
+            reuse = await call(other, "run_saved", name="shop", source="history.csv")
+            assert reuse["automatically_sorted"] == 30
+
     asyncio.run(exercise())

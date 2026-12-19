@@ -4,7 +4,7 @@
   "display_name": "Knack",
   "version": "0.1.0",
   "description": "Teach a small, reusable model to sort messages on your Mac.",
-  "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. First setup may download Python and packages. File names, categories and summaries can reach your assistant.",
+  "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. First setup may download Python and packages. File names, summaries and decisions you share in chat can reach your assistant.",
   "author": {
     "name": "Knack contributors",
     "url": "https://github.com/sankalp-nagaonkar/Knack"
@@ -36,7 +36,7 @@
     "workspace": {
       "type": "directory",
       "title": "Knack folder",
-      "description": "Choose an empty local folder for the demo. Knack can read supported files here and in subfolders. File names and category names may appear in chat. Avoid home, cloud-synced or shared folders.",
+      "description": "Choose an empty local folder for the demo. Knack can read supported files here and in subfolders. File names and aggregate results may appear in chat. Avoid home, cloud-synced or shared folders.",
       "required": true
     }
   },

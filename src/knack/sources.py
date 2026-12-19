@@ -188,6 +188,8 @@ def resolve(
     if any(len(text) > 16384 for text, _ in rows):
         raise KnackError("Use short messages of at most 16,384 characters each.")
     fingerprint = hashlib.sha256(encode([source, rows])).hexdigest()
+    if source in (HISTORY, INBOX):
+        return Data(source, rows, fingerprint, 0, provenance)
     path = f".knack/labels/{fingerprint}"
     confirmed = set()
     for version in ws.children(path):

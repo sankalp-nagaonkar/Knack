@@ -1,6 +1,6 @@
 # Local workspace files
 
-Choose an existing folder for Knack to use. Refer to files inside it by relative names
+Choose an existing dedicated folder for Knack to use, not your home or the system root. Refer to files inside it by relative names
 such as `support/week1/history.csv`, using `/` between folders. Names with nonprintable
 characters, such as newlines or terminal escapes, are rejected and not listed.
 A workspace needs a physical directory path: symbolic links, including in the chosen
@@ -47,7 +47,8 @@ spreadsheet formulas, including headers. This is intentional: exported values ar
 byte-for-byte copy of the input. Spreadsheet behavior varies; do not remove the prefix
 and reimport untrusted values as formulas.
 
-The limits per operation are 16 MiB and 100,000 records per input, 64 MiB per artifact,
+The workflow accepts messages up to 16,384 characters. Limits are 16 MiB and
+100,000 records per input, 64 MiB per artifact,
 and 16 relative path components. CSV and TSV fields are also subject to Python's CSV
 field-size limit (128 Ki characters by default). Discovery does not descend past the
 path-depth limit and fails rather than returning a partial list if it scans over 10,000

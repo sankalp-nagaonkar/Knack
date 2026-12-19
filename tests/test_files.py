@@ -177,6 +177,13 @@ def test_nonprintable_paths_are_rejected_and_not_listed(tmp_path: Path, prefix: 
         assert prefix not in str(caught.value)
 
 
+def test_rejects_overly_broad_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for root in (tmp_path, Path("/")):
+        with pytest.raises(KnackError, match="dedicated subfolder"):
+            Workspace(root)
+
+
 def test_requires_existing_unlinked_root(tmp_path: Path) -> None:
     for bad_root in (
         tmp_path / "missing",

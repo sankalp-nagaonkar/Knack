@@ -4,7 +4,7 @@
   "upstream_revision": "9d081458ff52e53cf7e848f414e6e9344e4e6696",
   "upstream_file": "banking_data/train.csv",
   "upstream_license": "CC BY 4.0",
-  "upstream_url": "https://huggingface.co/datasets/PolyAI-LDN/task-specific-datasets/tree/9d081458ff52e53cf7e848f414e6e9344e4e6696/banking_data",
+  "upstream_url": "https://github.com/PolyAI-LDN/task-specific-datasets/tree/9d081458ff52e53cf7e848f414e6e9344e4e6696/banking_data",
   "source_sha256": "b06e26ac675513959a63135f11b94ea7786ed02da65db93a5650d8838cbc664b",
   "attribution": "BANKING77 dataset by PolyAI; licensed under Creative Commons Attribution 4.0 International.",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",

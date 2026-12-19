@@ -1,0 +1,73 @@
+"""Build deterministic local release artifacts from an explicit list, not the user's folder."""
+
+import argparse
+import json
+import tomllib
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "src" / "knack"
+ENGINE = (
+    "__init__.py",
+    "__main__.py",
+    "cli.py",
+    "errors.py",
+    "files.py",
+    "learning.py",
+    "predict.py",
+    "sources.py",
+    "workflow.py",
+    "samples/history.csv",
+    "samples/inbox.csv",
+    "samples/source.json",
+)
+
+
+def archive(output: Path, contents: dict[str, bytes]) -> None:
+    with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as bundle:
+        for name, data in sorted(contents.items()):
+            entry = ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            bundle.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+
+
+def build(output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    manifest = (ROOT / "desktop/manifest.json").read_bytes()
+    if json.loads(manifest)["version"] != version:
+        raise ValueError("Match the desktop version to pyproject.toml.")
+    notices = {name: (ROOT / name).read_bytes() for name in ("LICENSE", "THIRD_PARTY_NOTICES.md")}
+    core = {f"knack/{name}": (PACKAGE / name).read_bytes() for name in ENGINE}
+    desktop = {f"src/{name}": value for name, value in core.items()}
+    archive(
+        output / "Knack.mcpb",
+        {
+            **notices,
+            **desktop,
+            **{
+                name: (ROOT / name).read_bytes()
+                for name in ("pyproject.toml", "uv.lock", ".python-version", "README.md")
+            },
+            "src/knack/server.py": (PACKAGE / "server.py").read_bytes(),
+            "src/server.py": (ROOT / "desktop/server.py").read_bytes(),
+            "icon.png": (ROOT / "desktop/icon.png").read_bytes(),
+            "manifest.json": manifest,
+        },
+    )
+    archive(
+        output / "Knack.pyz",
+        {
+            **notices,
+            **core,
+            "__main__.py": b"from knack.cli import main\nraise SystemExit(main())\n",
+        },
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    build(parser.parse_args().out)

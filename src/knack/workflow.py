@@ -5,7 +5,6 @@ import json
 import math
 from collections import Counter
 from importlib.resources import files
-from pathlib import Path
 from typing import Literal
 
 from . import learning, predict
@@ -160,7 +159,7 @@ def fit_and_evaluate(
     digest = hashlib.sha256(payload).hexdigest()
     card.update({"model_sha256": digest, "model_bytes": len(payload)})
     ws.save(f"{folder}/model.json", payload)
-    ws.save(f"{folder}/predict.py", Path(predict.__file__).read_bytes())
+    ws.save(f"{folder}/predict.py", files("knack").joinpath("predict.py").read_bytes())
     ws.save(f"{folder}/report.json", encode(card))
     ws.save(
         f"{folder}/README.txt",

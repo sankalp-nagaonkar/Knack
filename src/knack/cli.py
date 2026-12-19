@@ -1,6 +1,7 @@
 """Command line for demos, automation and client-independent batch use."""
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
@@ -43,7 +44,8 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--label-column")
     models = sub.add_parser("models", help="list saved models or versions of one model")
     models.add_argument("name", nargs="?")
-    sub.add_parser("serve", help="start a local MCP server on standard input/output")
+    if importlib.util.find_spec("knack.server"):
+        sub.add_parser("serve", help="start a local MCP server on standard input/output")
     return parser
 
 

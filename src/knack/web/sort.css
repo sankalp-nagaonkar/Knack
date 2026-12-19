@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: MIT */
+:root {
+  --ink: oklch(31% .044 174);
+  --green: oklch(36% .071 171);
+  --paper: oklch(98.4% .008 97);
+  --muted: oklch(45% .026 175);
+  --line: oklch(85% .02 152);
+  --note: oklch(94% .041 94);
+  --sun: oklch(84% .148 81);
+  font: 100%/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  accent-color: var(--green);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, p, h1, h2 { margin: 0 }
+body { overflow-wrap: anywhere }
+p { max-width: 69ch }
+.wrap { width: min(1020px, 89%); margin: auto }
+header { border-bottom: 1px solid var(--line) }
+.head, .line, .brand, .local, .actions, #breakdown div {
+  display: flex; align-items: center; gap: .6rem;
+}
+.head, .line, #breakdown div { justify-content: space-between }
+.head { padding-block: 1.25rem }
+.brand { font-weight: 760; font-size: 1.5rem; letter-spacing: -.05em }
+.local, .small, footer, #count { font-size: .9rem; color: var(--muted) }
+.intro { margin: 3.7rem 0 2.4rem }
+.intro p { margin-top: .55rem; color: var(--muted); font-size: 1.125rem }
+h1, h2 { line-height: 1.15; letter-spacing: -.035em; text-wrap: balance }
+h1 { font-size: 2.6rem; font-weight: 690 }
+h2 { font-size: 1.25rem }
+.layout { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 6%; align-items: start }
+.composer label { font-size: 1.15rem; font-weight: 650 }
+#hint { margin-bottom: .9rem }
+textarea, button, select, input { font: inherit; color: inherit }
+textarea, select {
+  display: block; width: 100%; padding: .65rem; border-radius: .4rem;
+  border: 1px solid oklch(58% .023 161); background: oklch(99.5% .003 150);
+}
+textarea { min-height: 11rem; resize: vertical; padding: 1rem; line-height: 1.65 }
+textarea::placeholder { color: oklch(50% .015 173) }
+#count { min-height: 1.6rem; padding-top: .2rem; text-align: end; font-variant-numeric: tabular-nums }
+button, summary, select, .toolbar label, input[type=checkbox] { cursor: pointer }
+button, summary, .toolbar label { padding: .6rem 0; min-height: 44px }
+button { background: none; border: none; font-weight: 620 }
+.link, summary, a { color: var(--green); text-decoration: underline; text-underline-offset: .22em }
+.link:hover, summary:hover, a:hover { color: var(--ink); text-decoration-thickness: 2px }
+.primary { padding: .85rem 1.3rem; border-radius: .45rem; background: var(--green);
+  color: var(--paper); white-space: nowrap; transition: background-color .16s ease-out }
+.primary span { margin-inline-start: .85rem; color: var(--sun) }
+.primary:hover { background: var(--ink) }
+button:active { opacity: .8 }
+:disabled { cursor: not-allowed }
+:focus-visible { outline: 3px solid oklch(48% .18 254); outline-offset: 4px }
+.actions { flex-wrap: wrap; gap: .2rem 1.5rem; margin: .3rem 0 1.2rem }
+#error { color: oklch(43% .15 32); margin-bottom: .8rem; font-weight: 570 }
+aside { position: relative; background: var(--note); padding: 2rem 1.65rem 1.1rem; clip-path: polygon(0 0, calc(100% - 1.55rem) 0, 100% 1.55rem, 100% 100%, 0 100%) }
+.fold { position: absolute; top: 0; right: 0; width: 1.55rem; aspect-ratio: 1; background: var(--sun) }
+aside p { margin-block: .8rem }
+#breakdown { margin: 1.3rem 0; max-height: 15rem; overflow-y: auto }
+#breakdown div { padding: .33rem 0; border-bottom: 1px solid oklch(84% .04 94) }
+#breakdown span { flex-shrink: 0; font-variant-numeric: tabular-nums }
+#mistake, aside details { font-size: .94rem }
+summary { font-weight: 590 }
+.toolbar { border-block: 1px solid var(--line); margin-bottom: .8rem }
+input[type=checkbox] { width: 1.1rem; height: 1.1rem; vertical-align: text-bottom }
+table { margin-top: 1.6rem; width: 100%; border-collapse: collapse; table-layout: fixed }
+th, td { padding: 1rem .6rem; text-align: start; vertical-align: middle; border-bottom: 1px solid var(--line) }
+th { font-size: .9rem; color: var(--muted) }
+th:first-child { width: 52% }
+td:first-child { white-space: pre-wrap }
+td strong { display: block; width: fit-content; margin-bottom: .2rem; background: var(--note); padding: .1rem .45rem; font-size: .82rem }
+#none { margin-top: 1rem }
+footer { padding: 1.4rem 0 2rem; margin-top: 4rem; border-top: 1px solid var(--line) }
+.sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+@media (max-width: 760px) {
+  .wrap { width: min(92%, 38rem) }
+  .layout { display: block }
+  aside { margin-top: 2rem }
+  .intro { margin: 2rem 0 1.5rem }
+  h1 { font-size: 2rem }
+  .intro.line { align-items: start; flex-direction: column; gap: 1.25rem }
+  .local { font-size: .81rem; gap: .3rem }
+  .brand { font-size: 1.25rem; gap: .4rem }
+  .line { flex-wrap: wrap }
+  table, tbody { display: block }
+  thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden }
+  tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: .75rem;
+       align-items: center; border-bottom: 1px solid var(--line); padding: 1rem 0 }
+  td { display: block; padding: 0; border: 0 }
+  td:first-child { grid-column: 1 / -1; font-weight: 560 }
+  td:nth-child(2)::before { display: block; content: "Suggestion"; font-size: .86rem; color: var(--muted) }
+  td:nth-child(3)::before { display: block; content: "Your choice"; font-size: .86rem; color: var(--muted) }
+}

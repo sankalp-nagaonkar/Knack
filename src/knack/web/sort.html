@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src '$script_hash'; style-src '$style_hash'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Knack · My text sorter</title>
+  <style>$style</style>
+</head>
+<body>
+<header>
+  <div class="wrap head">
+    <div class="brand">
+      <svg aria-hidden="true" width="38" height="38" viewBox="0 0 256 256">
+        <rect x="6" y="6" width="244" height="244" rx="60" fill="#193C37"/>
+        <rect x="52" y="49" width="43" height="158" rx="13" fill="#FCF4DB"/>
+        <path d="M103 126 169 55Q174 49 183 49H211Q220 49 214 57L151 128Z" fill="#FDBF49"/>
+        <path d="M103 126 151 126 215 199Q221 207 212 207H178Q170 207 164 200Z" fill="#FCF4DB"/>
+        <path d="M103 126H151L167 144H118Z" fill="#D6C8A5"/>
+      </svg>Knack
+    </div>
+    <div class="local">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+      </svg>
+      Runs on this device
+    </div>
+  </div>
+</header>
+<noscript>This file needs JavaScript. You can also use the included Python runner offline.</noscript>
+<main class="wrap" id="workspace" hidden>
+  <section id="start" aria-labelledby="title">
+    <div class="intro">
+      <h1 id="title"></h1>
+      <p id="purpose"></p>
+    </div>
+    <div class="layout">
+      <div class="composer">
+        <div class="line">
+          <label for="messages">Messages</label>
+          <input id="file" type="file" accept=".txt,text/plain" hidden>
+          <button type="button" class="link" id="pick">Open a text file</button>
+        </div>
+        <p class="small" id="hint">One per line, up to 500. Blank lines are skipped.</p>
+        <textarea id="messages" rows="6" aria-describedby="hint" spellcheck="false"
+          autocomplete="off" autocorrect="off" autocapitalize="off" dir="auto" placeholder="Type or paste a message here"></textarea>
+        <div id="count" class="small"></div>
+        <button id="resume" class="link" type="button" hidden>Return to results</button>
+        <p id="error" role="alert" hidden></p>
+        <div class="actions">
+          <button class="primary" id="sort" type="button">Sort messages <span aria-hidden="true">→</span></button>
+          <button class="link" id="examples" type="button" hidden>Try 12 examples</button>
+          <button class="link" id="clear" type="button" hidden>Clear</button>
+        </div>
+        <p class="small" id="privacy">Works offline. Knack doesn’t send or store your messages.</p>
+      </div>
+      <aside aria-labelledby="test-heading">
+        <div class="fold" aria-hidden="true"></div>
+        <h2 id="test-heading">How it did in testing</h2>
+        <p id="quality"></p>
+        <div id="breakdown"></div>
+        <p id="mistake"></p>
+        <details>
+          <summary>What was tested?</summary>
+          <p id="split"></p>
+          <p id="automatic"></p>
+          <p>A strong test result on one set of messages doesn’t guarantee good results on new topics. Always check important decisions.</p>
+        </details>
+      </aside>
+    </div>
+  </section>
+  <section id="results" hidden aria-labelledby="result-heading">
+    <div class="intro line">
+      <div>
+        <h1 id="result-heading" tabindex="-1">Results</h1>
+        <p id="totals" role="status"></p>
+      </div>
+      <button id="download" type="button" class="primary">Save CSV <span aria-hidden="true">↓</span></button>
+    </div>
+    <div class="line toolbar">
+      <label><input type="checkbox" id="reviews"> Flagged only</label>
+      <button id="again" class="link" type="button">Back to messages</button>
+    </div>
+    <p class="small">Choose a category to record your decision. Save all rows as a CSV before changing the input. Your choices don’t retrain the model.</p>
+    <table>
+      <caption class="sr">Suggestions in input order. Review flagged messages before acting.</caption>
+      <thead><tr><th scope="col">Message</th><th scope="col">Suggestion</th><th scope="col">Your choice</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="none" hidden>No messages were flagged. You can still check any suggestion.</p>
+  </section>
+  <footer>
+    <p>This file holds your trained model. Keep it private, just like the examples it learned from.</p>
+    <details id="credit" hidden>
+      <summary>Sample and credits</summary>
+      <p>Based on <a rel="noreferrer" href="https://github.com/PolyAI-LDN/task-specific-datasets/tree/9d081458ff52e53cf7e848f414e6e9344e4e6696/banking_data">BANKING77 by PolyAI</a> under <a rel="noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We kept three categories, renamed them, trimmed whitespace and removed duplicates. The 12 practice messages are original, unlabeled examples from Knack contributors (CC0). They were not used for training or testing. Credit links open external sites.</p>
+    </details>
+  </footer>
+</main>
+<script type="application/json" id="sorter">$data</script>
+<script>$script</script>
+<!--
+MIT License
+
+Copyright (c) 2026 Knack contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+</body>
+</html>

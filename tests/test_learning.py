@@ -47,6 +47,18 @@ def test_builtin_binary_selects_smallest_and_keeps_deterministic_splits():
     assert predict(model, "")["review"]
 
 
+def test_reported_size_matches_compact_utf8_export():
+    model, report = fit(examples(("factură", "配送")), backend="builtin", min_f1=1.0)
+    assert model is not None
+    candidate = next(c for c in report["candidates"] if c["name"] == report["selected"])
+    artifact = json.dumps(
+        model, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).encode()
+    assert "配送".encode() in artifact
+    assert len(artifact) == candidate["size_bytes"]
+    assert len(json.dumps(model, separators=(",", ":")).encode()) > candidate["size_bytes"]
+
+
 def test_real_models_disagree_when_word_order_is_predictive():
     rows = [(f"lumen orbit serial{i}", "forward") for i in range(12)] + [
         (f"orbit lumen serial{i}", "reverse") for i in range(12)
@@ -159,6 +171,8 @@ def test_invalid_examples_and_conflicts_are_reported_without_values():
     assert "secret" not in str(error.value)
     with pytest.raises(KnackError, match="auto, builtin or tuiml"):
         fit(examples(), backend="unknown")
+    with pytest.raises(KnackError, match="valid Unicode"):
+        fit([("text", "\ud800")], backend="builtin")
 
 
 def test_optional_backend_missing_falls_back_only_for_auto(monkeypatch):
@@ -228,3 +242,27 @@ def test_actual_tuiml_export_matches_native_scores_and_runs_standalone(monkeypat
     _check_standalone(model, tmp_path)
     _, combined = fit(examples(), backend="auto")
     assert [c["backend"] for c in combined["candidates"]] == ["builtin", "builtin", "tuiml"]
+
+
+def test_actual_tuiml_trains_across_multiple_bounded_batches(monkeypatch):
+    np = pytest.importorskip("numpy")
+    bayesian = pytest.importorskip("tuiml.algorithms.bayesian")
+    trained = []
+    batch_sizes = []
+
+    class Observed(bayesian.NaiveBayesMultinomialClassifier):
+        def fit(self, features, labels):
+            trained.append(self)
+            batch_sizes.append(len(features))
+            return super().fit(features, labels)
+
+        def partial_fit(self, features, labels):
+            batch_sizes.append(len(features))
+            return super().partial_fit(features, labels)
+
+    monkeypatch.setattr(learning, "_load_tuiml", lambda: (np, Observed))
+    model, report = fit(examples(count=430), backend="tuiml", min_f1=1.0)
+    assert model is not None
+    assert report["split"]["train"] == 516
+    assert batch_sizes == [2, 512, 2]
+    assert trained[0].class_count_.tolist() == [258, 258]

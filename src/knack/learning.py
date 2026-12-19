@@ -34,6 +34,10 @@ def _prepare(examples: list[tuple[str, str]]) -> tuple[dict[str, list[str]], int
         label = label.strip()
         if not label:
             raise KnackError("Provide a nonblank label for each example.")
+        try:
+            label.encode("utf-8")
+        except UnicodeEncodeError:
+            raise KnackError("Use valid Unicode text for category labels.") from None
         words = " ".join(_tokens(text))
         key = words or " ".join(unicodedata.normalize("NFKC", text).casefold().split())
         if key in seen:
@@ -231,7 +235,9 @@ def fit(
             "weights": {term: [round(n, 10) for n in values] for term, values in weights.items()},
         }
         fit_ms = (perf_counter() - start) * 1000
-        size = len(json.dumps(model, separators=(",", ":"), allow_nan=False).encode("utf-8"))
+        size = len(
+            json.dumps(model, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        )
         metrics = _evaluate(model, validation)
         candidate = {
             "name": name,

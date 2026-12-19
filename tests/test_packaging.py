@@ -105,6 +105,7 @@ def test_mac_demo_opens_interactive_offline_model(tmp_path):
     package(tmp_path)
     with ZipFile(tmp_path / "Knack-Mac-demo.zip") as demo:
         assert demo.getinfo("Knack/Try Knack.command").external_attr >> 16 & 0o111
+        assert demo.read("Knack/Try-Knack.html") == (tmp_path / "Try-Knack.html").read_bytes()
         demo.extractall(tmp_path)
     binary = tmp_path / f"python{sys.version_info.major}.{sys.version_info.minor}"
     binary.symlink_to(sys.executable)

@@ -9,8 +9,8 @@ Open **Try-Knack.html** from a trusted [build](#build-from-source). This is the 
 ## Mac demo
 
 1. Get `Knack-Mac-demo.zip` from the same build and unzip it in a writable local folder. Use only files you trust.
-2. Open **Try Knack.command** beside `Knack.pyz`. It opens Terminal, trains on the sample and lets you type new messages. Try *I need a refund* and *xyzzy*. A blank line finishes.
-3. Find your files in **Knack Demo → Knack Results** beside the launcher. It never installs software. A compatible Python 3.12 or 3.13 must already be installed. If macOS blocks the unsigned download, do not disable system protections. Build from trusted source instead.
+2. Open **Try-Knack.html** for the already-trained example, or **Try Knack.command** beside `Knack.pyz` to train it yourself. The command opens Terminal, trains on the sample and lets you type new messages. Try *I need a refund* and *xyzzy*. A blank line finishes.
+3. After training, find your files in **Knack Demo → Knack Results** beside the launcher. It never installs software. Training requires an existing Python 3.12 or 3.13; the included HTML file does not. If macOS blocks the unsigned download, do not disable system protections. Build from trusted source instead.
 
 ## Claude Desktop on Mac
 

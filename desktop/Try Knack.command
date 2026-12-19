@@ -15,6 +15,6 @@ for exe in python3.12 python3.13; do
         fi
     done
 done
-printf '%s\n' "This offline demo needs Python 3.12 or 3.13." \
-    "You can also use Knack.mcpb in a compatible version of Claude Desktop."
+printf '%s\n' "Training needs Python 3.12 or 3.13." \
+    "To try the already-trained example without Python, open Try-Knack.html in this folder."
 exit 1

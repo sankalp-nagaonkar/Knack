@@ -111,6 +111,7 @@ def build(output: Path) -> None:
         {
             "Knack/Try Knack.command": (ROOT / "desktop/Try Knack.command").read_bytes(),
             "Knack/Knack.pyz": (output / "Knack.pyz").read_bytes(),
+            "Knack/Try-Knack.html": (output / "Try-Knack.html").read_bytes(),
             **{f"Knack/{name}": data for name, data in notices.items()},
         },
     )

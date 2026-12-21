@@ -7,7 +7,17 @@ import os
 import sys
 from pathlib import Path
 
-from . import hf_models, hf_skills, sources, system_one, workflow
+from . import (
+    benchmark,
+    datasets,
+    experiments,
+    hf_models,
+    hf_skills,
+    sources,
+    system_one,
+    tuning,
+    workflow,
+)
 from .errors import KnackError
 from .files import Workspace
 from .predict import predict
@@ -62,7 +72,26 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("source")
     review.add_argument("categories", nargs="+")
     review.add_argument("--count", type=int, default=12)
-    for command in (train, preview, review, assess):
+    tune = sub.add_parser("fine-tune", help="continue a saved System 1 model; keep the original")
+    tune.add_argument("name")
+    tune.add_argument("source", help="new verified labels for the same categories")
+    tune.add_argument("--version", help="pin the parent version (otherwise active)")
+    tune.add_argument("--epochs", type=int, default=4, help="1 to 10; default 4")
+    tune.add_argument(
+        "--min-f1", type=float, help="default: inherit parent goal; 0.8 on 0.2 models"
+    )
+    tune.add_argument(
+        "--check-source",
+        help="separate representative verified examples, 10 fresh per category; required for small or single-category updates",
+    )
+    compare = sub.add_parser("benchmark", help="measure frozen models on the same new examples")
+    compare.add_argument("source")
+    compare.add_argument("models", nargs="+", help="one to five names or name@VERSION")
+    compare.add_argument("--repeats", type=int, default=1, help="1 to 5 timed batch runs")
+    use = sub.add_parser("use-version", help="select an earlier default without deleting anything")
+    use.add_argument("name")
+    use.add_argument("version")
+    for command in (train, preview, review, assess, tune, compare):
         command.add_argument(
             "--review-scope",
             help="use the review_scope from review or guided-review for this decision",
@@ -79,10 +108,13 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("source")
         command.add_argument("--task")
         command.add_argument("--choice", action="append", nargs=2, metavar=("NAME", "DESCRIPTION"))
-    for command in (train, run, preview, assess, review, decide, guided):
+    for command in (train, run, preview, assess, review, decide, guided, tune, compare):
         command.add_argument("--text-column", help="message or image path column")
         if command != run:
             command.add_argument("--label-column")
+    sub.add_parser(
+        "experiment", help="run a reviewed local JSON plan and log evidence"
+    ).add_argument("plan")
     sub.add_parser("recipes", help="show optional local engines and download sizes")
     fetch = sub.add_parser("fetch", help="download a pinned public checkpoint into a new directory")
     fetch.add_argument("engine", choices=["laya", "smolvlm"])
@@ -94,7 +126,52 @@ def _parser() -> argparse.ArgumentParser:
     export.add_argument("destination", type=Path)
     export.add_argument("names", nargs="+")
     export.add_argument("--approve-download", action="store_true")
-    models = sub.add_parser("models", help="list saved models or versions of one model")
+    find = sub.add_parser(
+        "datasets", help="suggest data locally, or search public Hub metadata with --online"
+    )
+    find.add_argument("query")
+    find.add_argument(
+        "--online", action="store_true", help="send this public phrase to Hugging Face"
+    )
+    find.add_argument("--limit", type=int, default=5)
+    inspect = sub.add_parser(
+        "inspect-dataset", help="check the license, classes and pinned file sizes online"
+    )
+    inspect.add_argument("--online", action="store_true", dest="approved")
+    download = sub.add_parser("import-dataset", help="verify and import one approved Hub split")
+    for command in (inspect, download):
+        command.add_argument("repo")
+        command.add_argument("revision", help="full commit from datasets --online")
+    for command in (find, inspect, download):
+        command.add_argument(
+            "--use-hf-token",
+            action="store_true",
+            help="opt into a read-only HF_TOKEN or hidden local prompt for restricted access; never paste in chat",
+        )
+    download.add_argument("path", help="file path from inspect-dataset")
+    download.add_argument(
+        "--license",
+        dest="license_id",
+        required=True,
+        help="confirm permission for your use; exact license from metadata, or unlisted after separate verification",
+    )
+    download.add_argument(
+        "--usage",
+        choices=("train", "evaluate"),
+        default="evaluate",
+        help="train only for a training split with verified labels",
+    )
+    download.add_argument("--text-column", default="text")
+    download.add_argument("--label-column", default="label")
+    download.add_argument(
+        "--select",
+        nargs=2,
+        action="append",
+        metavar=("ORIGINAL", "NAME"),
+        help="keep and rename one original category; repeat for each",
+    )
+    download.add_argument("--approve-download", action="store_true", dest="approved")
+    models = sub.add_parser("models", help="list active models or versions of one model")
     models.add_argument("name", nargs="?")
     if importlib.util.find_spec("knack.server"):
         sub.add_parser("serve", help="start a local MCP server on standard input/output")
@@ -138,6 +215,26 @@ def _try_messages(ws: Workspace, trained: dict) -> None:
             print("Suggested category: " + decision["label"])
 
 
+def _read_token() -> str:
+    import getpass
+
+    token = os.environ.get("HF_TOKEN")
+    if not token and sys.stdin.isatty():
+        import warnings
+
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                token = getpass.getpass(
+                    "Local Hugging Face read token (hidden, never send in chat): "
+                )
+        except (getpass.GetPassWarning, OSError, EOFError, KeyboardInterrupt):
+            token = None
+    if not token:
+        raise KnackError(datasets._AUTH)
+    return token
+
+
 def main() -> int:
     parser = _parser()
     args = vars(parser.parse_args())
@@ -147,10 +244,19 @@ def main() -> int:
     interactive = args.pop("interactive", False)
     if interactive and as_json:
         parser.error("Use either --json or --interactive, not both.")
-    if action in ("recipes", "skills", "fetch", "export-skills"):
+    if args.pop("use_hf_token", False):
+        if not (args.get("online") or args.get("approved")):
+            parser.error("Approve the online request before opting into authentication.")
+        try:
+            args["token"] = _read_token()
+        except KnackError as exc:
+            parser.error(str(exc))
+    if action in ("recipes", "skills", "fetch", "export-skills", "datasets", "inspect-dataset"):
         if action == "export-skills" and not args.pop("approve_download"):
             parser.error("Inspect the catalog first, then add --approve-download to export.")
         operation = {
+            "datasets": datasets.find,
+            "inspect-dataset": datasets.inspect,
             "recipes": hf_models.catalog,
             "skills": hf_skills.catalog,
             "fetch": hf_models.fetch,
@@ -185,6 +291,11 @@ def main() -> int:
             "demo": workflow.demo,
             "preview": workflow.preview,
             "train": workflow.fit_and_evaluate,
+            "fine-tune": tuning.fine_tune,
+            "use-version": workflow.use_version,
+            "benchmark": benchmark.compare,
+            "experiment": experiments.run,
+            "import-dataset": datasets.import_dataset,
             "run": workflow.run_saved,
             "models": workflow.list_models,
             "assess": workflow.assess_saved,
@@ -205,7 +316,11 @@ def main() -> int:
                 "on subsequent review, preview, train or assess commands."
             )
         training = result.get("training", result)
-        if training.get("status") == "saved":
+        if training.get("activation") == "candidate":
+            training["next"] += (
+                f" To try it once, use run {training['name']} NEW_FILE --version {training['version']}."
+            )
+        elif training.get("status") == "saved":
             training["next"] = (
                 f"In this workspace, use run {training['name']} NEW_FILE with a different file. "
                 "Check flagged rows yourself."
@@ -217,7 +332,7 @@ def main() -> int:
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         status = training.get("status")
-        return 1 if status in ("more_labels_needed", "target_missed") else 0
+        return 1 if status in ("more_labels_needed", "target_missed", "stopped") else 0
     except KnackError as exc:
         print(f"Knack: {exc}", file=sys.stderr)
         return 2

@@ -55,6 +55,12 @@ def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_p
             "src/knack/vision_engine.py",
             "src/knack/laya_engine.py",
             "src/knack/hf_skills.py",
+            "src/knack/tuning.py",
+            "src/knack/experiments.py",
+            "src/knack/benchmark.py",
+            "src/knack/hf_datasets.py",
+            "src/knack/datasets.py",
+            "src/knack/_parquet.py",
             "LICENSE",
             "THIRD_PARTY_NOTICES.md",
         ]:

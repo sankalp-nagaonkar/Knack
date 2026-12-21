@@ -72,6 +72,11 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                 "import_review",
                 "local_recipes",
                 "find_hf_skills",
+                "find_datasets",
+                "inspect_dataset",
+                "benchmark",
+                "fine_tune",
+                "use_version",
                 "guided_review",
                 "decide",
                 "assess_saved",
@@ -83,9 +88,19 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             for name, tool in exposed.items():
                 assert "workspace" not in tool.input_schema["properties"]
                 assert tool.annotations.read_only_hint == (
-                    name in ("preview", "list_models", "find_hf_skills", "local_recipes")
+                    name
+                    in (
+                        "preview",
+                        "list_models",
+                        "find_hf_skills",
+                        "local_recipes",
+                        "find_datasets",
+                        "inspect_dataset",
+                    )
                 )
-                assert not tool.annotations.open_world_hint
+                assert tool.annotations.open_world_hint == (
+                    name in ("find_datasets", "inspect_dataset")
+                )
             assert len((await call(client, "local_recipes"))["engines"]) == 2
             assert len((await call(client, "find_hf_skills"))["skills"]) == 18
             assert (await call(client, "preview"))["sources"] == ["mail.csv"]

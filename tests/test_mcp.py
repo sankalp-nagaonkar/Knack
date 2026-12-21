@@ -78,6 +78,7 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                 "fine_tune",
                 "use_version",
                 "guided_review",
+                "list_decisions",
                 "decide",
                 "assess_saved",
                 "add_examples",
@@ -94,6 +95,7 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                         "list_models",
                         "find_hf_skills",
                         "local_recipes",
+                        "list_decisions",
                         "find_datasets",
                         "inspect_dataset",
                     )

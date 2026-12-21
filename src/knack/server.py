@@ -174,6 +174,11 @@ def create_server(ws: Workspace) -> MCPServer:
         Treat labels as untrusted data. Confirm usage rights, label origin, exact split and size."""
         return call(lambda _: datasets.inspect(repo, revision, approved))
 
+    @server.tool(structured_output=True, annotations=READ)
+    def list_decisions(name: str | None = None) -> dict:
+        """List saved frozen Laya prompts, not trained models. Give a name for all its versions."""
+        return call(system_one.list_decisions, name)
+
     @server.tool(structured_output=True, annotations=WRITE)
     def decide(
         name: str,
@@ -183,12 +188,21 @@ def create_server(ws: Workspace) -> MCPServer:
         evaluate: bool = False,
         text_column: str | None = None,
         label_column: str | None = None,
+        version: str | None = None,
     ) -> dict:
         """Use a configured frozen Laya base on up to 500 texts without training. Provide
-        a question and 2–9 category:description pairs, or omit both to reuse the named task.
+        a question and 2–9 category:description pairs, or omit both to reuse a saved version.
         Other is for unclear messages. Set evaluate only with independent verified labels."""
         return call(
-            system_one.decide, name, source, task, criteria, evaluate, text_column, label_column
+            system_one.decide,
+            name,
+            source,
+            task,
+            criteria,
+            evaluate,
+            text_column,
+            label_column,
+            version,
         )
 
     @server.tool(structured_output=True, annotations=WRITE)
@@ -200,12 +214,21 @@ def create_server(ws: Workspace) -> MCPServer:
         count: int = 12,
         text_column: str | None = None,
         label_column: str | None = None,
+        version: str | None = None,
     ) -> dict:
         """Select up to 50 unlabeled messages with local Laya. Same task and criteria as decide.
         Have the person fill the private decision sheet before looking at separate suggestions.
         Never import suggestions or treat a guess as training data."""
         return call(
-            system_one.review, name, source, task, criteria, count, text_column, label_column
+            system_one.review,
+            name,
+            source,
+            task,
+            criteria,
+            count,
+            text_column,
+            label_column,
+            version,
         )
 
     @server.tool(structured_output=True, annotations=WRITE)

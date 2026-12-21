@@ -6,7 +6,7 @@ import math
 import re
 from pathlib import Path
 
-from . import benchmark, tuning, workflow
+from . import benchmark, system_one, tuning, workflow
 from .errors import KnackError
 from .files import _INPUT_TYPES, Workspace, _invalid_constant, _parts, _private, _unique_object
 from .sources import HISTORY, INBOX, RESULTS, check_version, encode, slug, stamp
@@ -14,11 +14,13 @@ from .sources import HISTORY, INBOX, RESULTS, check_version, encode, slug, stamp
 _FORMAT = "knack-run-v1"
 _COLUMNS = {"text_column", "label_column", "review_scope"}
 _PRODUCERS = {"train", "fine_tune"}
+_LIMITS = {"min_f1", "max_auto_errors", "max_review_rate"}
 _FIELDS = {
     "train": ({"name", "task"}, _COLUMNS | {"backend", "epochs", "min_f1"}),
     "fine_tune": ({"model"}, _COLUMNS | {"check_source", "epochs", "min_f1"}),
-    "assess": ({"model"}, _COLUMNS | {"min_f1"}),
-    "benchmark": ({"models"}, _COLUMNS | {"repeats", "min_f1"}),
+    "assess": ({"model"}, _COLUMNS | _LIMITS),
+    "evaluate_prompt": ({"model"}, {"text_column", "label_column"} | _LIMITS),
+    "benchmark": ({"models"}, _COLUMNS | {"repeats"} | _LIMITS),
     "run": ({"model"}, {"text_column"}),
 }
 _METRICS = ("accuracy", "macro_f1", "review_rate", "auto_errors", "auto_sorted")
@@ -69,7 +71,7 @@ def _check_step(step: object, ids: set[str], producers: set[str]) -> None:
         or not isinstance(step.get("op"), str)
         or step["op"] not in _FIELDS
     ):
-        raise KnackError("Choose op: train, fine_tune, assess, benchmark or run.")
+        raise KnackError("Choose op: train, fine_tune, assess, evaluate_prompt, benchmark or run.")
     op = step["op"]
     required, optional = _FIELDS[op]
     required = required | {"op", "source"}
@@ -89,6 +91,14 @@ def _check_step(step: object, ids: set[str], producers: set[str]) -> None:
         type(step["min_f1"]) not in (int, float) or not 0 <= step["min_f1"] <= 1
     ):
         raise KnackError("Use a minimum macro F1 between zero and one.")
+    if "max_auto_errors" in step and (
+        type(step["max_auto_errors"]) is not int or step["max_auto_errors"] < 0
+    ):
+        raise KnackError("Use zero or a positive whole number for maximum automatic errors.")
+    if "max_review_rate" in step and (
+        type(step["max_review_rate"]) not in (int, float) or not 0 <= step["max_review_rate"] <= 1
+    ):
+        raise KnackError("Use a maximum review rate between zero and one.")
     for key, limit in (("epochs", 10), ("repeats", 5)):
         if key in step and (type(step[key]) is not int or not 1 <= step[key] <= limit):
             raise KnackError(f"Use a whole number from 1 to {limit} for {key}.")
@@ -130,7 +140,7 @@ def _check_step(step: object, ids: set[str], producers: set[str]) -> None:
         for ref in models:
             _check_ref(ref, producers)
     elif op != "train":
-        _check_ref(step["model"], producers)
+        _check_ref(step["model"], set() if op == "evaluate_prompt" else producers)
 
     if "id" in step:
         ids.add(step["id"])
@@ -250,8 +260,11 @@ def _execute(ws: Workspace, step: dict, versions: dict[str, str], entry: dict) -
             args["name"], args["version"] = pins[0].split("@")
     if op == "train":
         args.setdefault("backend", "builtin")
-    if op in {"benchmark", "assess"}:
-        args.pop("min_f1", None)  # Compare the resulting evidence without changing the evaluation.
+    if op in {"benchmark", "assess", "evaluate_prompt"}:
+        for key in _LIMITS:
+            args.pop(key, None)
+    if op == "evaluate_prompt":
+        return system_one.decide(ws, evaluate=True, **args)
     actions = {
         "train": workflow.fit_and_evaluate,
         "fine_tune": tuning.fine_tune,
@@ -270,13 +283,17 @@ def _failure(step: dict, result: dict) -> str | None:
         if result.get("status") == "more_labels_needed":
             return result["next"]
         return "No new model was saved. Check the labeled inputs and training recipe."
-    if "min_f1" in step and op in {"assess", "benchmark"}:
+    if op in {"assess", "benchmark", "evaluate_prompt"}:
         scores = result["models"] if op == "benchmark" else [result["test"]]
         if any(
-            not math.isfinite(score["macro_f1"]) or score["macro_f1"] < step["min_f1"]
+            not math.isfinite(score["macro_f1"]) or score["macro_f1"] < step.get("min_f1", 0)
             for score in scores
         ):
             return "Minimum macro F1 missed. Check the evidence before changing inputs or models."
+        if any(score["auto_errors"] > step.get("max_auto_errors", math.inf) for score in scores):
+            return "Too many errors without review. Check the evaluation report."
+        if any(score["review_rate"] > step.get("max_review_rate", 1) for score in scores):
+            return "Too many examples needed review. Check the evaluation report."
     return None
 
 

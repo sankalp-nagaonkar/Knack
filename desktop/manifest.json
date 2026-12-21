@@ -74,6 +74,10 @@
       "description": "Find official Hugging Face skills offline."
     },
     {
+      "name": "list_decisions",
+      "description": "Find reusable decision prompt versions."
+    },
+    {
       "name": "decide",
       "description": "Suggest choices with a locally configured Laya model."
     },

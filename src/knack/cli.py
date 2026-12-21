@@ -107,6 +107,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("name")
         command.add_argument("source")
         command.add_argument("--task")
+        command.add_argument("--version", help="reuse a pinned prompt instead of the latest")
         command.add_argument("--choice", action="append", nargs=2, metavar=("NAME", "DESCRIPTION"))
     for command in (train, run, preview, assess, review, decide, guided, tune, compare):
         command.add_argument("--text-column", help="message or image path column")
@@ -171,6 +172,9 @@ def _parser() -> argparse.ArgumentParser:
         help="keep and rename one original category; repeat for each",
     )
     download.add_argument("--approve-download", action="store_true", dest="approved")
+    sub.add_parser("decisions", help="list saved frozen prompt versions").add_argument(
+        "name", nargs="?"
+    )
     models = sub.add_parser("models", help="list active models or versions of one model")
     models.add_argument("name", nargs="?")
     if importlib.util.find_spec("knack.server"):
@@ -297,6 +301,7 @@ def main() -> int:
             "experiment": experiments.run,
             "import-dataset": datasets.import_dataset,
             "run": workflow.run_saved,
+            "decisions": system_one.list_decisions,
             "models": workflow.list_models,
             "assess": workflow.assess_saved,
             "review": sources.prepare_review,

@@ -1,5 +1,6 @@
 """Blind human review guided by a frozen, local System 1 decision engine."""
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -91,15 +92,39 @@ def _score(base: Path, task: str, criteria: dict[str, str], messages: list[str])
         ) from None
 
 
-def _task(ws: Workspace, key: str, task: str | None, criteria: dict | None):
+def list_decisions(ws: Workspace, name: str | None = None) -> dict:
+    """List identifiers, not the private prompts, choices or examples."""
+    keys = [sources.slug(name)] if name else ws.children(_REGISTRY)
+    decisions = []
+    for key in keys:
+        versions = sorted(ws.children(f"{_REGISTRY}/{sources.slug(key)}"), reverse=True)
+        for version in versions if name else versions[:1]:
+            decisions.append(
+                {
+                    "name": key,
+                    "version": sources.check_version(version),
+                    "latest": version == versions[0],
+                }
+            )
+            if len(decisions) >= 100:
+                return {"decisions": decisions, "limit": 100}
+    return {"decisions": decisions}
+
+
+def _task(ws: Workspace, key: str, task: str | None, criteria: dict | None, version: str | None):
     path = f"{_REGISTRY}/{key}"
     reuse = task is None and criteria is None
+    if version is not None and not reuse:
+        raise KnackError("Choose a saved prompt version or supply a new definition, not both.")
     if reuse:
         versions = ws.children(path)
         if not versions:
             raise KnackError("Supply the task and choice descriptions for a new System 1 review.")
-        version = sources.check_version(max(versions))
+        version = sources.check_version(max(versions) if version is None else version)
         spec = sources.read_record(ws, f"{path}/{version}/task.json")
+        digest = spec.pop("sha256", None)
+        if digest is not None and hashlib.sha256(sources.encode(spec)).hexdigest() != digest:
+            raise KnackError("This decision prompt changed. Restore the original definition.")
         task, criteria = spec["task"], spec["criteria"]
     if task is None or criteria is None:
         raise KnackError("Supply both task and criteria, or neither to reuse a saved decision.")
@@ -125,7 +150,10 @@ def _save(
     reuse = version is not None
     if not reuse:
         version = new_id or sources.stamp()
-        ws.save(f"{_REGISTRY}/{key}/{version}/task.json", sources.encode(spec))
+        digest = hashlib.sha256(sources.encode(spec)).hexdigest()
+        ws.save(
+            f"{_REGISTRY}/{key}/{version}/task.json", sources.encode({**spec, "sha256": digest})
+        )
     return {
         "engine": "laya",
         "trained": False,
@@ -144,10 +172,11 @@ def decide(
     evaluate: bool = False,
     text_column: str | None = None,
     label_column: str | None = None,
+    version: str | None = None,
 ) -> dict:
     """Score a batch without fitting. Optionally compare with independently provided labels."""
     key = sources.slug(name)
-    base, spec, version = _task(ws, key, task, criteria)
+    base, spec, version = _task(ws, key, task, criteria, version)
     # Evaluate only an independently supplied, already labeled snapshot. Never
     # compare against decisions gathered from a different guided or text review.
     data = sources.resolve(ws, source, text_column, label_column)
@@ -207,8 +236,27 @@ def decide(
             ],
         ),
     )
+    saved = _save(ws, key, spec, version)
+    if evaluate:
+        evidence["report"] = f"{sources.RESULTS}/prompt-check-{key}-{sources.stamp()}.json"
+        ws.save(
+            evidence["report"],
+            sources.encode(
+                {
+                    **saved,
+                    "prompt_sha256": hashlib.sha256(sources.encode(spec)).hexdigest(),
+                    "checkpoint": spec["checkpoint"],
+                    "source": source,
+                    "input_fingerprint": data.fingerprint,
+                    "text_column": text_column,
+                    "label_column": label_column,
+                    "rows": len(data.rows),
+                    "test": test,
+                }
+            ),
+        )
     return {
-        **_save(ws, key, spec, version),
+        **saved,
         **evidence,
         "file": path,
         "rows": len(scores),
@@ -227,6 +275,7 @@ def review(
     count: int = 12,
     text_column: str | None = None,
     label_column: str | None = None,
+    version: str | None = None,
 ) -> dict:
     """Save or reuse a task definition. Never create model weights or human decisions."""
     key = sources.slug(name)
@@ -234,7 +283,7 @@ def review(
         raise KnackError("Choose 1 to 50 messages to review.")
     if source in (sources.HISTORY, sources.INBOX) or source.startswith("lesson:"):
         raise KnackError("Choose an approved local file with unlabeled messages.")
-    base, spec, version = _task(ws, key, task, criteria)
+    base, spec, version = _task(ws, key, task, criteria, version)
     task, options = spec["task"], spec["criteria"]
     scope = version or sources.stamp()
     data = sources.resolve(ws, source, text_column, label_column, review_scope=scope)

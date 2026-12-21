@@ -48,18 +48,21 @@ Each step needs `op` and `source`. You can also give any step a unique `id` of 1
 | --- | --- | --- |
 | `train` | `name`, `task` | `backend`, `min_f1`, `epochs`, `text_column`, `label_column`, `review_scope` |
 | `fine_tune` | `model` | `check_source`, `min_f1`, `epochs`, `text_column`, `label_column`, `review_scope` |
-| `assess` | `model` | `min_f1`, `text_column`, `label_column`, `review_scope` |
-| `benchmark` | `models` (1–5 model references) | `repeats`, `min_f1`, `text_column`, `label_column`, `review_scope` |
+| `assess` | `model` | quality limits below, `text_column`, `label_column`, `review_scope` |
+| `evaluate_prompt` | `model` (saved decision pin) | quality limits below, `text_column`, `label_column` |
+| `benchmark` | `models` (1–5 model references) | `repeats`, quality limits below, `text_column`, `label_column`, `review_scope` |
 | `run` | `model` | `text_column` |
 
 Use `@id` for a model produced by an earlier successful `train` or `fine_tune` step, or an exact `name@VERSION` from a saved model. For example, replace `"@fit"` in a benchmark-only plan with an exact pin copied from the preceding run's `models_used` list. A bare name, a forward reference or a reference to an assessment or benchmark is not a pin. New runs never resolve a model through the changing active selection.
 
 - **Train:** `builtin` is the default, requiring only Python. `auto`, `tuiml`, `system1` and `vision` opt into the existing recipe selection or optional local runtimes. An `auto` run can differ if the installed extras change. The default minimum macro F1 is 0.80. Only vision accepts custom training `epochs` (1–10).
 - **Fine-tune:** continue a supervised System 1 model or image adapter without altering the parent. Defaults: four passes for System 1, one for vision (1–10 allowed), and the parent's minimum F1. If supplied, `check_source` is a separate labeled check file or other allowed source; the step's column selectors apply but its review scope does not.
-- **Assess and benchmark:** use fresh labeled examples. Benchmark requires a local input file, excludes examples seen by any listed model, and accepts 1–5 timing repeats (default 1). If you set `min_f1`, every model in that step must meet it. This is a macro F1 target, not a limit on review rate or automated errors; inspect the recorded counts too.
+- **Assess and benchmark:** use fresh labeled examples. Benchmark requires a local input file or an imported dataset snapshot, excludes examples seen by any listed model, and accepts 1–5 timing repeats (default 1).
+- **Evaluate a prompt:** use the exact `name@VERSION` of a [saved Laya decision](recipes.md#suggest-choices-without-training) from `knack --workspace FOLDER decisions`, not a trained model or an earlier step ID. Supply original verified labels on every row, without a review scope. No fitting occurs. This check cannot establish whether the pretrained base saw those inputs.
+- **Quality limits** for assessment, benchmark and prompt checks: set `min_f1` (0–1), `max_auto_errors` (whole number, at least zero) or `max_review_rate` (0–1) independently. For example, `"max_auto_errors": 0, "max_review_rate": 0.2` allows no wrong unflagged answers and at most 20% review. Each specified limit must hold for every result in the step. Omitted limits don't block it.
 - **Run:** batch-sort approved inputs using the pinned model. Check rows marked for review. Prediction output does not become training data.
 
-Inputs use Knack's normal workspace rules; use relative paths to visible CSV, TSV, JSONL or TXT files. Outside benchmarks and vision, `demo:history`, `demo:inbox` (prediction only) and `lesson:NAME` work where appropriate. `review_scope` uses confirmed decisions only for an explicitly named matching local file scope, never for vision or demo or lesson inputs. Optional engines still require their local runtime and, for vision, the operator's trusted local base; the plan cannot set or download either.
+Inputs use Knack's normal workspace rules; use relative paths to visible CSV, TSV, JSONL or TXT files. An imported text snapshot uses `dataset:ID` with the columns fixed at import. Outside benchmarks and vision, `demo:history`, `demo:inbox` (prediction only) and `lesson:NAME` work where appropriate. `review_scope` uses confirmed decisions only for an explicitly named matching local file scope, never for vision or demo or lesson inputs. Optional engines still require their local runtime and, for vision, the operator's trusted local base; the plan cannot set or download either.
 
 ## Read the evidence
 

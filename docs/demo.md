@@ -12,6 +12,8 @@ Use a connected assistant and a new, empty folder. The quotes below are prompts,
 
 The assistant should use **try_knack** once. No personal files are needed. Knack trains two small models by default, compares them on 87 validation messages and tests one on a different 87. The selected 10,977-byte model guessed PIN for one refund message. That message was flagged for a person. The separate 12-message example inbox includes deliberately ambiguous messages. Six need review; those twelve are not part of the score.
 
+The first demo makes `card-mail` available by name. If that name already exists, the trial sorts the sample with its own new version and leaves your default alone. Keep that version ID to try the same demo again.
+
 Close the chat, then in a fresh conversation ask:
 
 > Find my saved card-mail model. Use it on demo:inbox without training again. Where is the file?
@@ -29,6 +31,12 @@ Copy only an approved export into your dedicated folder. A familiar header such 
 > I repeatedly route store products. Preview catalog.csv using product_title as the text and department as the label. The departments were chosen by our team. Can you learn from them?
 
 After checking that the categories make sense, ask to train a model called **store**. Explain which mistakes would matter. The assistant should use **fit_and_evaluate**. The task description is a note about the decision; the examples, not the note, determine what is learned. The default quality goal is 0.80 macro F1, which gives each category equal importance. One strong category can't make up for every weak one. Check the report before using the model.
+
+## Starting without a dataset
+
+> I need to spot urgent complaints, but I have no examples. Can you find a dataset? Show me what each label means before doing anything online.
+
+Knack can [suggest public sources](datasets.md) from an offline list. The list doesn't currently measure complaint urgency. A negative review isn't necessarily urgent. Ask what makes a complaint urgent, then look for decisions made using that rule or collect some real examples. Don't substitute a sentiment score.
 
 ## Starting without labels
 

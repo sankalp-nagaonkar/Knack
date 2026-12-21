@@ -227,6 +227,23 @@ def test_history_rollback_grandchild_and_cumulative_assessment(
     assert {name: ws.load(name) for name in original} == original
 
 
+def test_missing_runtime_cannot_replace_working_default(saved, monkeypatch):
+    ws, optional = saved
+    compact = workflow.fit_and_evaluate(ws, _NAME, _TASK, "original.csv", backend="builtin")
+    assert compact["activation"] == "active"
+
+    def unavailable(files, labels, messages):
+        assert messages == []
+        raise ImportError
+
+    monkeypatch.setattr(laya_engine, "predict_batch", unavailable)
+    with pytest.raises(KnackError, match="optional system1 runtime"):
+        workflow.use_version(ws, _NAME, optional["version"])
+    assert not ws.children(f".knack/selections/{_NAME}")
+    assert workflow.run_saved(ws, _NAME, "original.csv")["version"] == compact["version"]
+    workflow.use_version(ws, _NAME, compact["version"])
+
+
 def test_non_system1_parent_is_not_tunable(tmp_path: Path) -> None:
     ws = Workspace(tmp_path)
     parent = _fit(ws, "builtin")
@@ -300,6 +317,7 @@ def test_changed_index_blocks_selection_and_tuning(
     [
         ("foreign label", "only categories"),
         ("conflicting duplicate", "different assessment labels"),
+        ("conflicting check", "disagree on a label"),
         ("missing fresh check class", "every model category"),
     ],
 )
@@ -311,6 +329,8 @@ def test_rejects_invalid_labels_before_training(
     check = _rows("check")
     if change == "foreign label":
         update[0] = (update[0][0], "Foreign")
+    elif change == "conflicting check":
+        check.append((update[0][0].upper() + "!", _LABELS[1]))
     elif change == "conflicting duplicate":
         update.append((update[0][0].upper() + "!", _LABELS[1]))
     else:

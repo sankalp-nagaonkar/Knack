@@ -54,6 +54,8 @@ def _lookup(ws: Workspace, key: str, version: str | None) -> tuple[str, dict]:
         if not versions:
             raise KnackError("No saved model with that name. List your models or train one first.")
         version = _active(ws, key, versions)
+        if version is not None and version not in versions:
+            raise KnackError("The selected version is missing. Restore it or choose another.")
         if version is None:
             raise KnackError(
                 "No active version. Choose a saved candidate explicitly or select a default."
@@ -74,20 +76,22 @@ def _active(ws: Workspace, key: str, versions: list[str]) -> str | None:
             return version
     if event:
         selected = read_record(ws, f"{folder}/{check_version(event)}/choice.json").get("version")
-        if selected in versions:
-            return selected
-        raise KnackError("The selected version is missing. Restore it or choose another.")
+        # Return the explicit pin even when missing. Listing can offer rollback
+        # choices, but unpinned inference must never fall back to a different one.
+        return check_version(selected)
     return None
 
 
 def use_version(ws: Workspace, name: str, version: str) -> dict:
     """Append a reversible default selection; never alter a model or its history."""
     key = slug(name)
-    version, receipt, config, _ = _restore(ws, key, check_version(version))
+    version, receipt, config, artifacts = _restore(ws, key, check_version(version))
     if "recipe" in receipt or "files" in receipt or "index_sha256" in receipt:
         assessment._read_index(_index(ws, key, version, receipt))
     if receipt.get("recipe", "text") != "text":
-        advanced.bind(recipes.recipe(receipt["recipe"]), config)
+        # An empty batch loads the saved checkpoint in the actual optional
+        # runtime, without reading any workspace inputs or making predictions.
+        advanced.decide(receipt["recipe"], artifacts, config, advanced.Batch([]), [])
     event = stamp()
     ws.publish_record(f".knack/selections/{key}/{event}/choice.json", encode({"version": version}))
     return {"name": key, "version": version, "selection": event, "status": "selected"}
@@ -102,6 +106,9 @@ def list_models(ws: Workspace, name: str | None = None) -> dict:
         if not versions:
             continue
         active = _active(ws, key, versions)
+        missing = active is not None and active not in versions
+        if missing:
+            active = None
         for version in versions if name else [active or versions[0]]:
             _, receipt = _lookup(ws, key, version)
             models.append(
@@ -110,6 +117,11 @@ def list_models(ws: Workspace, name: str | None = None) -> dict:
                     "version": version,
                     "folder": _folder(key, version),
                     "active": version == active,
+                    **(
+                        {"warning": "Selected version missing. Choose a new default."}
+                        if missing
+                        else {}
+                    ),
                     "parent_version": receipt.get("parent_version"),
                     "recipe": receipt.get("recipe", "text"),
                     "macro_f1": receipt["macro_f1"],
@@ -238,6 +250,8 @@ def fit_and_evaluate(
         "min_f1": min_f1,
         "evaluation": report,
     }
+    if data.public_dataset:
+        card["public_dataset"] = data.public_dataset
     if source == HISTORY:
         if report["test"]:
             result["test"]["mistakes"] = report["test"]["mistakes"]
@@ -448,6 +462,7 @@ def assess_saved(
                 "fingerprint": data.fingerprint,
                 "decision_versions": data.decision_versions,
                 "scored_rows_sha256": _sha(encode(rows)),
+                **({"public_dataset": data.public_dataset} if data.public_dataset else {}),
                 "text_column": text_column,
                 "label_column": label_column,
                 "provenance": data.provenance,
@@ -506,7 +521,12 @@ def run_saved(
 
 
 def demo(ws: Workspace, backend: Backend = "auto") -> dict:
-    trained = fit_and_evaluate(ws, DEMO_NAME, DEMO_TASK, HISTORY, backend=backend)
+    existing = ws.children(f"{REGISTRY}/{DEMO_NAME}") or ws.children(
+        f".knack/selections/{DEMO_NAME}"
+    )
+    trained = fit_and_evaluate(
+        ws, DEMO_NAME, DEMO_TASK, HISTORY, backend=backend, stage_only=bool(existing)
+    )
     if trained["status"] != "saved":
         return {"training": trained}
     return {

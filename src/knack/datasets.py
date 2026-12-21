@@ -9,13 +9,12 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import hf_datasets, sources
+from . import hf_datasets, public_data, sources
 from .errors import KnackError
 from .files import Workspace, parse_rows
 
 # Local intents are suggestions, not a substitute for checking actual category definitions.
 _TOPICS = {
-    "banking77": {"banking", "bank", "card", "cards", "pin", "refund", "refunds", "transfer"},
     "sms_spam": {"spam", "sms", "phishing"},
     "emotion": {"emotion", "emotions", "mood"},
     "sentiment": {"sentiment", "positive", "negative", "reviews"},
@@ -39,14 +38,21 @@ def find(query: str, online: bool = False, limit: int = 5, *, token: str | None 
     words = set(re.findall("[a-z0-9_]+", query.casefold()))
     if not query.strip() or len(query) > 500 or not query.isprintable():
         raise KnackError("Describe a short sorting task or use public search terms.")
-    matches = [name for name, tags in _TOPICS.items() if words & (tags | {name})]
+    if type(limit) is not int or not 1 <= limit <= 10:
+        raise KnackError("Choose a dataset search limit from 1 to 10.")
+    candidates = public_data.suggest(query)[:limit]
+    matches = [entry["key"] for entry in candidates if not entry["scope_warning"]]
+    matches.extend(name for name, tags in _TOPICS.items() if words & (tags | {name}))
     result = {
         "online": online,
         "suggested_queries": matches or ["text classification"],
         "parquet_installed": find_spec("pyarrow") is not None,
         "bundled": [],
+        "public_datasets": candidates,
     }
-    if "banking77" in matches:
+    if "banking77" in matches and words.intersection(
+        {"card", "cards", "pin", "refund", "refunds", "banking77"}
+    ):
         result["bundled"].append(
             {
                 "source": sources.HISTORY,
@@ -58,7 +64,11 @@ def find(query: str, online: bool = False, limit: int = 5, *, token: str | None 
     if not online:
         return {
             **result,
-            "next": "Use a suitable bundled source, or approve a short public search phrase. No network used.",
+            "next": (
+                "No network used. Check scope and label meanings: word matches are suggestions, "
+                "not training choices. Use only the categories you confirm. For another dataset, "
+                "approve a short public search phrase."
+            ),
         }
     # Do not silently rewrite a user's approved query, send local filenames, or expand it with examples.
     if not hf_datasets.public_phrase(query):
@@ -202,7 +212,12 @@ def import_dataset(
         raise KnackError(_AUTH)
     if meta.get("columns") and not {text_column, label_column}.issubset(meta["columns"]):
         raise KnackError("Match the exact dataset column names, including capitalization.")
-    raw = hf_datasets.download(repo, revision, path, token=token)
+    for entry in public_data.catalog().values():
+        if entry["id"] == repo and entry["revision"] == revision:
+            for split, file in entry["files"].items():
+                if path == file["path"]:
+                    public_data.verify(entry, split, meta)
+    raw = hf_datasets.download(repo, revision, path, token=token, expected=meta)
     if suffix == ".parquet":
         decoded = parse_rows(
             _parquet(raw, text_column, label_column), ".jsonl", "text", "label", hub=True
@@ -249,7 +264,106 @@ def import_dataset(
     }
 
 
-def load_dataset(ws: Workspace, source: str) -> tuple[list, str, str, bool]:
+def train_public(
+    ws: Workspace,
+    name: str,
+    dataset: str,
+    *,
+    license_id: str,
+    labels: list[str] | None = None,
+    all_labels: bool = False,
+    approved: bool = False,
+    with_test: bool = False,
+    min_f1: float = 0.8,
+) -> dict:
+    """One explicit local command, never an MCP tool. No user task or labels sent."""
+    from . import workflow
+
+    if approved is not True:
+        raise KnackError(
+            "Confirm label origin, license and download size, then add --approve-download."
+        )
+    key = sources.slug(name)
+    entry = public_data.catalog().get(dataset)
+    if not entry or license_id != entry["license"]:
+        raise KnackError("Choose a listed public dataset key and confirm its exact license.")
+    if type(with_test) is not bool or type(all_labels) is not bool:
+        raise KnackError("Explicitly select the labels and whether to request a test split.")
+    if all_labels == (labels is not None):
+        raise KnackError("Choose specific --labels or explicitly use --all-labels, not both.")
+    chosen = entry["labels"] if all_labels else labels
+    if (
+        not isinstance(chosen, list)
+        or not 2 <= len(chosen) <= 100
+        or not all(label in entry["labels"] for label in chosen)
+        or len(set(chosen)) != len(chosen)
+    ):
+        raise KnackError("Choose at least two different exact label names listed for this dataset.")
+    if type(min_f1) not in (float, int) or not 0 <= min_f1 <= 1:
+        raise KnackError("Choose a minimum macro F1 between zero and one.")
+    if with_test and (
+        "test" not in entry["files"]
+        or set(chosen).intersection(entry.get("missing_test_labels", []))
+    ):
+        raise KnackError(
+            "There is no separate test file covering all those choices. "
+            "Omit --with-test and plan a separate check with fresh labels."
+        )
+
+    def snapshot(split: str) -> dict:
+        return import_dataset(
+            ws,
+            entry["id"],
+            entry["revision"],
+            entry["files"][split]["path"],
+            license_id,
+            text_column=entry["text_column"],
+            label_column=entry["label_column"],
+            select=[[label, label] for label in chosen],
+            approved=True,
+            usage="train" if split == "train" else "evaluate",
+        )
+
+    train = snapshot("train")
+    fit = workflow.fit_and_evaluate(
+        ws,
+        key,
+        f"Classify text by the selected categories of {entry['id']}.",
+        train["source"],
+        min_f1=min_f1,
+        backend="builtin",
+        stage_only=True,
+    )
+    result = {
+        "dataset": entry["id"],
+        "revision": entry["revision"],
+        "license": license_id,
+        "labels": chosen,
+        "import": train,
+        "training": fit,
+        "independent_check": "not_run" if with_test else "not_requested",
+    }
+    if fit["status"] != "saved" or not with_test:
+        return result
+
+    # Never consult the independent split for candidate selection. No default changes,
+    # even if this second download or assessment fails after a successful internal test.
+    try:
+        reserved = result["test_import"] = snapshot("test")
+        fresh = result["assessment"] = workflow.assess_saved(
+            ws, key, reserved["source"], version=fit["version"]
+        )
+    except KnackError as exc:
+        result.update(independent_check="unavailable", reason=str(exc))
+    else:
+        score = fresh["test"]
+        result["independent_check"] = (
+            "passed" if score["macro_f1"] >= min_f1 and score["auto_sorted"] else "target_missed"
+        )
+    return result
+
+
+def load_dataset(ws: Workspace, source: str) -> tuple[list, str, str, bool, dict | None]:
     identity = sources.check_version(source.removeprefix("dataset:"))
     folder = f".knack/datasets/{identity}"
     record = sources.read_record(ws, f"{folder}/source.json")
@@ -260,4 +374,10 @@ def load_dataset(ws: Workspace, source: str) -> tuple[list, str, str, bool]:
         raise KnackError("The dataset snapshot changed. Import a clean copy.")
     digest = hashlib.sha256(sources.encode(record)).hexdigest()
     origin = f"Hugging Face dataset; local provenance in {folder}/source.json"
-    return parse_rows(raw, ".jsonl", "text", "label"), digest, origin, record["usage"] != "train"
+    if not isinstance(record.get("path"), str):
+        raise KnackError("The dataset source is missing. Import a clean copy.")
+    if record["usage"] == "train" and _EVAL_FILE.search(record["path"]):
+        raise KnackError("Reserved split marked as training data. Import a clean copy.")
+    rows = parse_rows(raw, ".jsonl", "text", "label")
+    public = public_data.identify(record, {label for _, label in rows})
+    return rows, digest, origin, record["usage"] != "train", public

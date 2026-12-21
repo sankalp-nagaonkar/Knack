@@ -178,6 +178,26 @@ def _tags(item: dict, key: str) -> list[str]:
     )[:16]
 
 
+def _license(item: dict) -> str | None:
+    # Unlike display hints, a license must not become unambiguous by truncating
+    # or dropping a second, unrecognized value. Metadata is already size bounded.
+    claims = []
+    for source in (item, _card(item)):
+        if "license" in source:
+            value = source["license"]
+            claims.extend(value if isinstance(value, list) else [value])
+    tags = item.get("tags")
+    if isinstance(tags, list):
+        claims.extend(
+            tag.removeprefix("license:")
+            for tag in tags
+            if isinstance(tag, str) and tag.startswith("license:")
+        )
+    if not claims or not _matches(claims[0], r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}"):
+        return None
+    return claims[0] if all(value == claims[0] for value in claims) else None
+
+
 def _identity(item: object) -> dict | None:
     if (
         not isinstance(item, dict)
@@ -188,11 +208,10 @@ def _identity(item: object) -> dict | None:
     gated = item.get("gated", False)
     if type(gated) is not bool and gated not in ("auto", "manual"):
         return None
-    licenses = _tags(item, "license")
     return {
         "id": item["id"],
         "revision": item["sha"],
-        "license": licenses[0] if len(licenses) == 1 else None,
+        "license": _license(item),
         "gated": bool(gated),
     }
 
@@ -310,11 +329,20 @@ def inspect_dataset(repo: str, revision: str, *, token: str | None = None) -> di
     return info
 
 
-def download(repo: str, revision: str, path: str, *, token: str | None = None) -> bytes:
+def download(
+    repo: str,
+    revision: str,
+    path: str,
+    *,
+    token: str | None = None,
+    expected: dict | None = None,
+) -> bytes:
     """Recheck metadata, then fetch and verify one small data file. Never parse it here."""
     if not _path(path):
         raise KnackError("Choose a relative CSV, TSV, JSONL or Parquet dataset file.")
     info = inspect_dataset(repo, revision, token=token)
+    if expected is not None and info != expected:
+        raise KnackError("The dataset metadata changed. Inspect the pinned revision again.")
     if info["gated"] and token is None:
         raise KnackError(_ACCESS)
     file = next((row for row in info["files"] if row["path"] == path), None)

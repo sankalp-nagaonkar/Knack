@@ -21,6 +21,14 @@ def _split(ws, engine, labels, index, data, check):
         grouped, _ = learning._prepare(rows)
         update, validation, test = learning._split(grouped)
     else:
+        # A repeated input can be excluded from the check only if both files
+        # agree about the label. For images, batch rows already use pixel keys.
+        proposed = {learning.normalized_key(x): y for x, y in batch.rows[:boundary] if y}
+        for text, label in batch.rows[boundary:]:
+            if label and proposed.get(learning.normalized_key(text), label) != label:
+                raise KnackError(
+                    "The update and check disagree on a label. Fix the conflicting rows."
+                )
         update = rows
         used = assessment.combine_indexes([index, assessment.index_bytes(rows)])
         fresh, counts["check"] = assessment.fresh_rows(labels, used, batch.rows[boundary:])

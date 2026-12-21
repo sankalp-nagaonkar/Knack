@@ -6,9 +6,23 @@ from importlib.resources import files
 
 import pytest
 
-from knack.assessment import assess, index_bytes
+from knack.assessment import assess, combine_indexes, fresh_rows, index_bytes
 from knack.errors import KnackError
 from knack.learning import fit
+
+
+def test_valid_histories_can_exceed_one_models_limit_when_comparing(monkeypatch):
+    monkeypatch.setattr("knack.assessment._MAX_INDEX_ROWS", 2)
+    indexes = [
+        index_bytes([(prefix + "1", "a"), (prefix + "2", "b")]) for prefix in ("left", "right")
+    ]
+    rows, counts = fresh_rows(
+        ["a", "b"], indexes, [("left1", "a"), ("right2", "b"), ("new", "a"), ("different", "b")]
+    )
+    assert counts["seen"] == 2 and rows == [("new", "a"), ("different", "b")]
+    with pytest.raises(KnackError, match="combined history"):
+        combine_indexes(indexes)
+
 
 _FITTED = [("old billing receipt", "billing"), ("old delivery request", "delivery")]
 

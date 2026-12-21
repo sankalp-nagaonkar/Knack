@@ -32,11 +32,19 @@ def _matches(value: object, pattern: str) -> bool:
     return isinstance(value, str) and re.fullmatch(pattern, value) is not None
 
 
+def public_phrase(value: str) -> bool:
+    # Backstop only: the person must still approve the exact public words.
+    return not re.search(r"(?:hf_[a-z0-9_-]{8,}|@|[\\/:]|\d{7,}|\.[a-z0-9]{1,10}\b)", value, re.I)
+
+
 def _repo(value: object) -> bool:
     if not isinstance(value, str) or len(value) > 193 or value.count("/") > 1:
         return False
     return all(
         _matches(part, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
+        and not re.search(
+            r"hf_[a-z0-9_-]{8,}|\.(?:csv|tsv|jsonl?|parquet|txt|xlsx?|pdf)$", part, re.I
+        )
         and not part.endswith((".", "-", ".git"))
         and ".." not in part
         and "--" not in part
@@ -196,6 +204,7 @@ def search(query: str, *, limit: int = 5, token: str | None = None) -> list[dict
         or not 1 <= len(query) <= 128
         or not query.isprintable()
         or not query.strip()
+        or not public_phrase(query)
     ):
         raise KnackError("Use a short public dataset search phrase (1–128 characters).")
     if type(limit) is not int or not 1 <= limit <= 10:
@@ -204,6 +213,7 @@ def search(query: str, *, limit: int = 5, token: str | None = None) -> list[dict
     items = _metadata("/api/datasets?" + params, token)
     if not isinstance(items, list):
         raise KnackError(_BAD_METADATA)
+    _check_output(items, token)
     results = []
     for item in items[:limit]:
         if info := _identity(item):
@@ -216,7 +226,6 @@ def search(query: str, *, limit: int = 5, token: str | None = None) -> list[dict
                 languages=_tags(item, "language"),
             )
             results.append(info)
-    _check_output(results, token)
     return results
 
 

@@ -233,6 +233,9 @@ def test_real_vision_gate_reload_new_data_and_base_binding(tmp_path, monkeypatch
     config.write_bytes(config.read_bytes() + b" ")
     with pytest.raises(KnackError, match="base changed"):
         workflow.run_saved(ws, "colors", "fresh.csv", text_column="image")
+    with pytest.raises(KnackError, match="base changed"):
+        workflow.use_version(ws, "colors", folder.name)
+    assert not ws.children(".knack/selections/colors")
     (folder / "adapter_config.json").write_text("{}")
     with pytest.raises(KnackError, match="model has changed"):
         workflow.run_saved(ws, "colors", "fresh.csv", text_column="image")

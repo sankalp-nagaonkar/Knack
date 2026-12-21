@@ -65,10 +65,15 @@ def inputs(
     return batch
 
 
-def _vision(task: str, labels: list[str], fingerprint: str | None = None, adapter=None):
+def vision_base(fingerprint: str | None):
     base, current = hf_models.checkpoint("smolvlm")
     if fingerprint is not None and current != fingerprint:
         raise KnackError("The SmolVLM base changed. Choose the exact checkpoint used for training.")
+    return base, current
+
+
+def _vision(task: str, labels: list[str], fingerprint: str | None = None, adapter=None):
+    base, current = vision_base(fingerprint)
     from .vision_engine import VisionModel
 
     return VisionModel(base, task, labels, adapter), current

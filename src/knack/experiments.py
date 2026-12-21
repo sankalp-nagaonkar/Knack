@@ -260,6 +260,7 @@ def _execute(ws: Workspace, step: dict, versions: dict[str, str], entry: dict) -
             args["name"], args["version"] = pins[0].split("@")
     if op == "train":
         args.setdefault("backend", "builtin")
+        args["stage_only"] = True
     if op in {"benchmark", "assess", "evaluate_prompt"}:
         for key in _LIMITS:
             args.pop(key, None)

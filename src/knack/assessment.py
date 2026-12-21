@@ -80,13 +80,20 @@ def combine_indexes(indexes: list[bytes]) -> bytes:
 
 def fresh_rows(
     labels: list[str],
-    index: bytes,
+    index: bytes | list[bytes],
     rows: list[tuple[str, str | None]],
     *,
     require_all: bool = True,
 ) -> tuple[list[tuple[str, str]], dict]:
     """Select unique unseen labels. Only an update with a separate check may omit classes."""
-    fitted_keys = _read_index(index)
+    # A comparison can span up to five valid histories. Do not store their union as
+    # a single model index or relax the per-model bound for continued training.
+    indexes = index if isinstance(index, list) else [index]
+    if not 1 <= len(indexes) <= 5:
+        raise KnackError("Compare one to five saved histories.")
+    fitted_keys = set()
+    for prior_index in indexes:
+        fitted_keys.update(_read_index(prior_index))
     known = set(labels)
     if not isinstance(rows, list):
         raise KnackError("Provide a list of assessment rows.")

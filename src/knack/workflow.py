@@ -54,40 +54,47 @@ def _lookup(ws: Workspace, key: str, version: str | None) -> tuple[str, dict]:
         if not versions:
             raise KnackError("No saved model with that name. List your models or train one first.")
         version = _active(ws, key, versions)
+        if version is None:
+            raise KnackError(
+                "No active version. Choose a saved candidate explicitly or select a default."
+            )
     receipt = read_record(ws, f"{path}/{check_version(version)}/receipt.json")
     return version, receipt
 
 
-def _active(ws: Workspace, key: str, versions: list[str]) -> str:
-    # An update is staged. Only a new from-scratch fit or explicit selection sets a default.
+def _active(ws: Workspace, key: str, versions: list[str]) -> str | None:
+    # Never activate candidates implicitly, even if all previous defaults are gone.
     folder = f".knack/selections/{slug(key)}"
     event = max(ws.children(folder), default="")
     for version in sorted(versions, reverse=True):
         if version < event:
             break
         _, receipt = _lookup(ws, key, version)
-        if not receipt.get("parent_version"):
+        if not receipt.get("parent_version") and not receipt.get("staged"):
             return version
     if event:
         selected = read_record(ws, f"{folder}/{check_version(event)}/choice.json").get("version")
         if selected in versions:
             return selected
-    raise KnackError("No active version. Restore the original or select a saved version.")
+        raise KnackError("The selected version is missing. Restore it or choose another.")
+    return None
 
 
 def use_version(ws: Workspace, name: str, version: str) -> dict:
     """Append a reversible default selection; never alter a model or its history."""
     key = slug(name)
-    version, receipt, _, _ = _restore(ws, key, check_version(version))
-    if "index_sha256" in receipt:
-        _index(ws, key, version, receipt)
+    version, receipt, config, _ = _restore(ws, key, check_version(version))
+    if "recipe" in receipt or "files" in receipt or "index_sha256" in receipt:
+        assessment._read_index(_index(ws, key, version, receipt))
+    if receipt.get("recipe") == "vision":
+        advanced.vision_base(config["base_sha256"])
     event = stamp()
-    ws.save(f".knack/selections/{key}/{event}/choice.json", encode({"version": version}))
+    ws.publish_record(f".knack/selections/{key}/{event}/choice.json", encode({"version": version}))
     return {"name": key, "version": version, "selection": event, "status": "selected"}
 
 
 def list_models(ws: Workspace, name: str | None = None) -> dict:
-    """List active versions by default or the history for one name."""
+    """Show the default (or newest inactive candidate if none); a name shows history."""
     keys = [slug(name)] if name else ws.children(REGISTRY)
     models = []
     for key in keys:
@@ -95,7 +102,7 @@ def list_models(ws: Workspace, name: str | None = None) -> dict:
         if not versions:
             continue
         active = _active(ws, key, versions)
-        for version in versions if name else [active]:
+        for version in versions if name else [active or versions[0]]:
             _, receipt = _lookup(ws, key, version)
             models.append(
                 {
@@ -163,6 +170,8 @@ def fit_and_evaluate(
     backend: Backend = "auto",
     epochs: int = 1,
     review_scope: str | None = None,
+    *,
+    stage_only: bool = False,
 ) -> dict:
     """Only publish complete, passing models; record the source of their labels."""
     key = slug(name)
@@ -209,6 +218,7 @@ def fit_and_evaluate(
         "name": key,
         "version": version,
         "operation": "train",
+        "staged": stage_only,
         "backend": backend,
         "epochs": epochs,
         "task": task.strip(),
@@ -218,6 +228,8 @@ def fit_and_evaluate(
         "label_column": label_column,
         "review_scope": review_scope,
         "fingerprint": data.fingerprint,
+        "effective_rows_sha256": _sha(encode(data.rows)),
+        "decision_versions": data.decision_versions,
         "provenance": data.provenance,
         "human_reviewed": data.confirmed,
         "excluded_unlabeled": info["unlabeled"],
@@ -291,7 +303,9 @@ def _publish(ws, card, result, artifacts, config, index):
     )
     ws.save(_index_path(key, version), index)
     # Nothing in the version registry until weights, report and private index exist.
+    staged = bool(card.get("parent_version") or card.get("staged"))
     receipt = {
+        "staged": staged,
         "recipe": recipe,
         "files": hashes,
         "index_sha256": _sha(index),
@@ -302,8 +316,7 @@ def _publish(ws, card, result, artifacts, config, index):
     }
     if recipe == "text":
         receipt["sha256"] = hashes["model.json"]
-    ws.save(f"{REGISTRY}/{key}/{version}/receipt.json", encode(receipt))
-    staged = bool(card.get("parent_version"))
+    ws.publish_record(f"{REGISTRY}/{key}/{version}/receipt.json", encode(receipt))
     return {
         "status": "saved",
         "activation": "candidate" if staged else "active",
@@ -313,7 +326,7 @@ def _publish(ws, card, result, artifacts, config, index):
         "model_bytes": weights_bytes,
         "report": f"{folder}/report.json",
         "next": (
-            "The active version has not changed. Benchmark both versions on fresh data before selecting one."
+            "No default changed. Check this candidate on fresh data before selecting a version."
             if staged
             else "Use this saved model on a different file. Check flagged rows yourself."
         ),
@@ -415,6 +428,8 @@ def assess_saved(
                 "review_scope": review_scope,
                 "human_reviewed": data.confirmed,
                 "fingerprint": data.fingerprint,
+                "decision_versions": data.decision_versions,
+                "scored_rows_sha256": _sha(encode(rows)),
                 "text_column": text_column,
                 "label_column": label_column,
                 "provenance": data.provenance,

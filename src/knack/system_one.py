@@ -151,7 +151,7 @@ def _save(
     if not reuse:
         version = new_id or sources.stamp()
         digest = hashlib.sha256(sources.encode(spec)).hexdigest()
-        ws.save(
+        ws.publish_record(
             f"{_REGISTRY}/{key}/{version}/task.json", sources.encode({**spec, "sha256": digest})
         )
     return {

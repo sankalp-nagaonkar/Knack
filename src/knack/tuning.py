@@ -6,7 +6,7 @@ from time import perf_counter
 from . import advanced, assessment, laya_engine, learning, workflow
 from .errors import KnackError
 from .files import Workspace
-from .sources import resolve, slug, stamp
+from .sources import encode, resolve, slug, stamp
 
 
 def _split(ws, labels, index, data, check):
@@ -86,6 +86,10 @@ def fine_tune(
             if check_source.startswith("dataset:")
             else resolve(ws, check_source, text_column, label_column)
         )
+        if check.evaluation_only:
+            raise KnackError(
+                "Use a training split for update checks. Reserve evaluation datasets for independent tests."
+            )
     update, validation, test, counts, combined = _split(ws, labels, index, data, check)
     start = perf_counter()
     candidate, stats = laya_engine.fine_tune(original, labels, update, epochs=epochs)
@@ -153,6 +157,12 @@ def fine_tune(
         "epochs": epochs,
         "source": source,
         "fingerprint": data.fingerprint,
+        "decision_versions": data.decision_versions,
+        "effective_rows_sha256": workflow._sha(encode(data.rows)),
+        "split_sha256": {
+            stage: workflow._sha(encode(rows))
+            for stage, rows in (("train", update), ("validation", validation), ("holdout", test))
+        },
         "provenance": data.provenance,
         "human_reviewed": data.confirmed,
         "review_scope": review_scope,

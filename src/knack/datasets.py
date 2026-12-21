@@ -34,6 +34,8 @@ _EVAL_FILE = re.compile(
 
 def find(query: str, online: bool = False, limit: int = 5, *, token: str | None = None) -> dict:
     """Resolve a task locally first. Only an explicitly approved public phrase goes online."""
+    if type(online) is not bool:
+        raise KnackError("Approve an online search explicitly, or stay offline.")
     words = set(re.findall("[a-z0-9_]+", query.casefold()))
     if not query.strip() or len(query) > 500 or not query.isprintable():
         raise KnackError("Describe a short sorting task or use public search terms.")
@@ -59,7 +61,7 @@ def find(query: str, online: bool = False, limit: int = 5, *, token: str | None 
             "next": "Use a suitable bundled source, or approve a short public search phrase. No network used.",
         }
     # Do not silently rewrite a user's approved query, send local filenames, or expand it with examples.
-    if re.search(r"(?:hf_[A-Za-z0-9]{8,}|@|[\\/:]|\d{7,})", query, re.I):
+    if not hf_datasets.public_phrase(query):
         raise KnackError(
             "Search using public topic words only, not tokens, paths or private details."
         )
@@ -113,21 +115,33 @@ def _parquet(raw: bytes, text: str, label: str) -> bytes:
         ) from None
 
 
-def _select(rows, classes, mapping):
+def _select(rows, classes, mapping, *, untyped):
     found = set()
     result = []
     for text, label in rows:
-        if not label or label == "-1":
+        if label is None or label == "" or label in (-1, "-1"):
             if mapping:
                 continue
             raise KnackError("This split has missing labels. Choose a labeled file.")
         if classes:
-            if re.fullmatch(r"[0-9]{1,6}", label):
-                if int(label) >= len(classes):
+            # A JSON/Parquet string "1" is a name, an integer 1 a zero-based ID.
+            # Tables have no type information; never guess between two meanings.
+            if untyped and re.fullmatch(r"[0-9]{1,6}", label):
+                index = int(label)
+                if label not in classes:
+                    label = index
+                elif index < len(classes) and classes[index] != label:
+                    raise KnackError(
+                        "Ambiguous numeric category in this table. Use a typed JSONL or Parquet file."
+                    )
+            if type(label) is int:
+                if not 0 <= label < len(classes):
                     raise KnackError("The label index is outside the declared classes.")
-                label = classes[int(label)]
+                label = classes[label]
             elif label not in classes:
                 raise KnackError("The file labels differ from the dataset's declared classes.")
+        else:
+            label = str(label)
         if mapping:
             if label not in mapping:
                 continue
@@ -186,15 +200,17 @@ def import_dataset(
         )
     if meta["gated"] and not token:
         raise KnackError(_AUTH)
+    if meta.get("columns") and not {text_column, label_column}.issubset(meta["columns"]):
+        raise KnackError("Match the exact dataset column names, including capitalization.")
     raw = hf_datasets.download(repo, revision, path, token=token)
     if suffix == ".parquet":
         decoded = parse_rows(
-            _parquet(raw, text_column, label_column), ".jsonl", "text", "label", integer_labels=True
+            _parquet(raw, text_column, label_column), ".jsonl", "text", "label", hub=True
         )
     else:
-        decoded = parse_rows(raw, suffix, text_column, label_column, integer_labels=True)
+        decoded = parse_rows(raw, suffix, text_column, label_column, hub=True)
     classes = meta["class_labels"].get(label_column, [])
-    rows = _select(decoded, classes, mapping)
+    rows = _select(decoded, classes, mapping, untyped=suffix in {".csv", ".tsv"})
     summary = sources.summary(rows)
     payload = b"".join(
         json.dumps({"text": text, "label": label}, ensure_ascii=False).encode() + b"\n"

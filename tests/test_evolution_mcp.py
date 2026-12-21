@@ -18,6 +18,15 @@ def test_offline_discovery_denials_and_rollback(tmp_path):
                 "inspect_dataset", {"repo": "example/folder", "revision": "a" * 40}
             )
             assert denied.is_error and "Approve" in denied.model_dump_json()
+            for name, args in [
+                ("find_datasets", {"query": "banking77", "online": "true"}),
+                (
+                    "inspect_dataset",
+                    {"repo": "PolyAI/banking77", "revision": "a" * 40, "approved": 1},
+                ),
+            ]:
+                invalid = await client.call_tool(name, args)
+                assert invalid.is_error and "bool" in invalid.model_dump_json().lower()
             args = {
                 "name": "messages",
                 "source": "demo:history",

@@ -210,6 +210,8 @@ def test_no_untrusted_keys(network, column):
     "repo,sha,path",
     [
         ("../owner", SHA, PATH),
+        ("hf_abcdefghijk", SHA, PATH),
+        ("acme/customer_notes.csv", SHA, PATH),
         ("a/b/c", SHA, PATH),
         ("a/b.git", SHA, PATH),
         ("https://evil.invalid", SHA, PATH),

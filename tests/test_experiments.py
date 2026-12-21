@@ -216,6 +216,7 @@ def test_stops_when_fresh_score_misses_target_and_preserves_outputs(tmp_path, op
         b"text,label\napple apple wrong,Category Beta\nbanana banana wrong,Category Alpha\n",
     )
     failed = {**(_ASSESS if op == "assess" else _BENCH), "source": "wrong.csv", "min_f1": 1}
+    parent = workflow.fit_and_evaluate(ws, "fruit", "Sort fruit", "train.csv", backend="builtin")
     _plan(ws, _TRAIN, _RUN, failed, _RUN)
     result = experiments.run(ws, "plan.json")
     assert result["status"] == "stopped"
@@ -226,7 +227,12 @@ def test_stops_when_fresh_score_misses_target_and_preserves_outputs(tmp_path, op
     assert missed["status"] == "failed" and "Minimum macro F1 missed" in missed["reason"]
     assert json.loads(ws.load(result["report"])) == result
     assert len(list((tmp_path / "Knack Results").glob("fruit-*.csv"))) == 1
-    assert len(workflow.list_models(ws)["models"]) == 1
+    assert saved["result"]["activation"] == "candidate"
+    assert workflow.load_model(Workspace(tmp_path), "fruit")[0] == parent["version"]
+    candidate, original = workflow.list_models(ws, "fruit")["models"]
+    assert not candidate["active"] and original["active"]
+    assert candidate["version"] == saved["result"]["version"]
+    assert candidate["parent_version"] is None
 
 
 @pytest.mark.parametrize("expected", ["target_missed", "more_labels_needed"])

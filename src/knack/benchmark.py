@@ -133,8 +133,8 @@ def compare(
     recipe = next(recipe for recipe in ("vision", "system1", "text") if recipe in recipes)
     data = workflow._data(ws, recipe, source, text_column, label_column, review_scope)
     batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
-    index = assessment.combine_indexes([index for _, index in loaded.values()])
-    rows, counts = assessment.fresh_rows(labels, index, batch.rows)
+    indexes = [index for _, index in loaded.values()]
+    rows, counts = assessment.fresh_rows(labels, indexes, batch.rows)
     summaries, evidence = [], []
     for model in saved:
         summary, details = _measure(model, batch, rows, repeats)

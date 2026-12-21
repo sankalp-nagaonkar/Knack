@@ -49,6 +49,11 @@ def test_private_task_never_sent_by_default(monkeypatch):
             datasets.find(query, True)
     with pytest.raises(KnackError, match="Approve"):
         datasets.inspect("ID", "revision")
+    for flag in ("false", 1, None):
+        with pytest.raises(KnackError, match="explicitly"):
+            datasets.find("banking77", flag)
+    with pytest.raises(KnackError, match="public topic"):
+        datasets.find("customer_notes.csv", True)
     assert not calls
     assert datasets.find("banking77", True)["online"]
     assert calls == [(("banking77",), {"limit": 5, "token": None})]
@@ -160,6 +165,27 @@ def test_invalid_labels_or_selection_do_not_publish(hub, raw):
     assert "SECRET" not in str(err.value) and not ws.children(".knack/datasets")
 
 
+def test_numeric_class_names_and_exact_column_identity(hub):
+    ws, meta, replies, connect = hub
+    meta["class_labels"]["kind"] = ["1", "2", "3"]
+    replies.append(b'{"sentence":"name","kind":"1"}\n{"sentence":"id","kind":1}\n')
+    handle = connect("train.jsonl", select=None)["source"]
+    assert sources.resolve(ws, handle).rows == [("name", "1"), ("id", "2")]
+    replies.append(b"sentence,kind\na,1\n")
+    with pytest.raises(KnackError, match="Ambiguous numeric"):
+        connect(select=None)
+    for name, raw in [
+        ("train.jsonl", b'{"sentence":"a","Kind":0}\n'),
+        ("train.csv", b"sentence,Kind\na,0\n"),
+    ]:
+        replies.append(raw)
+        with pytest.raises(KnackError, match="exact dataset"):
+            connect(name, select=None)
+    meta["columns"] = ["sentence", "kind"]
+    with pytest.raises(KnackError, match="exact dataset"):
+        connect(label_column="Kind", select=None)
+
+
 def test_train_and_benchmark_pinned_files_in_script(hub, tmp_path):
     ws, _, replies, connect = hub
 
@@ -195,7 +221,12 @@ def test_train_and_benchmark_pinned_files_in_script(hub, tmp_path):
     ws.save("fruit.json", sources.encode(spec))
     report = experiments.run(ws, "fruit.json")
     assert report["status"] == "completed" and report["steps"][1]["result"]["tested"] == 40
-    assert benchmark.compare(ws, test, ["fruit"])["models"][0]["auto_accuracy"] == 1
+    fit = report["steps"][0]["result"]
+    assert fit["activation"] == "candidate"
+    pin = "fruit@" + fit["version"]
+    assert benchmark.compare(ws, test, [pin])["models"][0]["auto_accuracy"] == 1
+    with pytest.raises(KnackError, match="No active version"):
+        benchmark.compare(ws, test, ["fruit"])
     cmd = [
         sys.executable,
         "-I",

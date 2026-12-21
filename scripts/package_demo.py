@@ -16,6 +16,7 @@ ENGINE = (
     "__main__.py",
     "cli.py",
     "advanced.py",
+    "recipes.py",
     "assessment.py",
     "benchmark.py",
     "tuning.py",

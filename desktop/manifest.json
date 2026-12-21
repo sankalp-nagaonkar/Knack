@@ -99,7 +99,7 @@
     },
     {
       "name": "fine_tune",
-      "description": "Update a saved System 1 model and check for regressions."
+      "description": "Update a saved model or adapter and check for regressions."
     },
     {
       "name": "benchmark",

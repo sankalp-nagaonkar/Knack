@@ -13,6 +13,7 @@ from . import (
     experiments,
     hf_models,
     hf_skills,
+    recipes,
     sources,
     system_one,
     tuning,
@@ -56,10 +57,11 @@ def _parser() -> argparse.ArgumentParser:
         default=0.8,
         help="minimum category-balanced score from 0 to 1 (default 0.8); models must also sort some examples without review",
     )
-    standard = ["auto", "builtin", "tuiml"]
-    train.add_argument("--backend", choices=[*standard, "system1", "vision"], default="auto")
-    train.add_argument("--epochs", type=int, default=1, help="vision only, 1 to 10")
-    demo.add_argument("--backend", choices=standard, default="auto")
+    train.add_argument("--backend", choices=recipes.BACKENDS, default="auto")
+    train.add_argument(
+        "--epochs", type=int, default=1, help="adapter passes; see recipes for limits"
+    )
+    demo.add_argument("--backend", choices=recipes.COMPACT, default="auto")
     run = sub.add_parser("run", help="sort a new batch with a saved model")
     run.add_argument("name")
     run.add_argument("source")
@@ -72,11 +74,11 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("source")
     review.add_argument("categories", nargs="+")
     review.add_argument("--count", type=int, default=12)
-    tune = sub.add_parser("fine-tune", help="continue a saved System 1 model; keep the original")
+    tune = sub.add_parser("fine-tune", help="continue a saved model or adapter; keep the original")
     tune.add_argument("name")
     tune.add_argument("source", help="new verified labels for the same categories")
     tune.add_argument("--version", help="pin the parent version (otherwise active)")
-    tune.add_argument("--epochs", type=int, default=4, help="1 to 10; default 4")
+    tune.add_argument("--epochs", type=int, help="passes; see recipes for defaults and limits")
     tune.add_argument(
         "--min-f1", type=float, help="default: inherit parent goal; 0.8 on 0.2 models"
     )
@@ -118,7 +120,7 @@ def _parser() -> argparse.ArgumentParser:
     ).add_argument("plan")
     sub.add_parser("recipes", help="show optional local engines and download sizes")
     fetch = sub.add_parser("fetch", help="download a pinned public checkpoint into a new directory")
-    fetch.add_argument("engine", choices=["laya", "smolvlm"])
+    fetch.add_argument("engine", choices=tuple(hf_models.ENV))
     fetch.add_argument("destination", type=Path)
     fetch.add_argument("--approve-download", dest="approved", action="store_true")
     skills = sub.add_parser("skills", help="search the pinned Hugging Face catalog offline")

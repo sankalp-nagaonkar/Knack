@@ -1,5 +1,7 @@
 # Repeat a local experiment
 
+Every successful scripted fit or update is an **inactive candidate**, even when there is no prior default. A later failed step cannot cause a silent switch. Only use `use-version` separately after review.
+
 Put `plan.json` directly inside your chosen workspace, next to your approved input files. Then run:
 
 ```sh
@@ -53,7 +55,7 @@ Each step needs `op` and `source`. You can also give any step a unique `id` of 1
 Use `@id` for a model produced by an earlier successful `train` or `fine_tune` step, or an exact `name@VERSION` from a saved model. For example, replace `"@fit"` in a benchmark-only plan with an exact pin copied from the preceding run's `models_used` list. A bare name, a forward reference or a reference to an assessment or benchmark is not a pin. New runs never resolve a model through the changing active selection.
 
 - **Train:** `builtin` is the default, requiring only Python. `auto`, `tuiml`, `system1` and `vision` opt into the existing recipe selection or optional local runtimes. An `auto` run can differ if the installed extras change. The default minimum macro F1 is 0.80. Only vision accepts custom training `epochs` (1–10).
-- **Fine-tune:** update a saved supervised System 1 model, using the same model name, without altering the parent. The default is four epochs (1–10 allowed) and the parent's minimum F1. If supplied, `check_source` is a separate labeled check file or other allowed source; the step's column selectors apply but its review scope does not.
+- **Fine-tune:** continue a supervised System 1 model or image adapter without altering the parent. Defaults: four passes for System 1, one for vision (1–10 allowed), and the parent's minimum F1. If supplied, `check_source` is a separate labeled check file or other allowed source; the step's column selectors apply but its review scope does not.
 - **Assess and benchmark:** use fresh labeled examples. Benchmark requires a local input file, excludes examples seen by any listed model, and accepts 1–5 timing repeats (default 1). If you set `min_f1`, every model in that step must meet it. This is a macro F1 target, not a limit on review rate or automated errors; inspect the recorded counts too.
 - **Run:** batch-sort approved inputs using the pinned model. Check rows marked for review. Prediction output does not become training data.
 

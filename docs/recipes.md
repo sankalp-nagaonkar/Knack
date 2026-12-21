@@ -9,6 +9,8 @@ The default sorter needs none of this setup. Use these experiments when you spec
 | Supervised Laya | Yes | No | A fixed-choice text checkpoint and recipe |
 | SmolVLM | Yes | A matching SmolVLM base | A LoRA adapter and recipe, **not** the base |
 
+Use `knack recipes` to distinguish **models** (the starting point), **recipes** (what can be learned and the limits), and **versions** (your saved results, listed with `knack models`). This offline catalog is not an accuracy test. See the [runtime contract](contributing.md#adding-a-training-recipe).
+
 ## Setup for the person running Knack
 
 Use a trusted checkout, Python 3.12 and [uv](https://docs.astral.sh/uv/). `uv run --locked knack recipes` lists the pinned sources and checks for optional modules and directory settings. A configured directory is not proof of a valid checkpoint. These examples assume a dedicated local folder called `work` and a separate private folder for bases. Do not use symlinks.
@@ -81,12 +83,18 @@ Use verified labels in the original table. Text review sheets cannot verify what
 export KNACK_SMOLVLM_DIR=/absolute/bases/smolvlm
 .venv/bin/knack --workspace work train parts history.csv --backend vision \
   --text-column image --task "Which part is shown?" --epochs 1
-.venv/bin/knack --workspace work run parts next.csv --text-column image
-.venv/bin/knack --workspace work assess parts checked.csv --text-column image
+.venv/bin/knack --workspace work run parts next.csv --text-column image --version VERSION
+.venv/bin/knack --workspace work assess parts checked.csv --text-column image --version VERSION
 ```
 
 Limit each batch to 100 rows and 64 MiB of image files in total. Use still PNG or JPEG, at most 16 MiB, 16 million pixels and 8192 pixels per edge per file. Training and assessment skip unlabeled rows without opening those images. Inference reads every referenced image. Knack compares dimensions and oriented RGB pixels before splitting. Renames and lossless copies don't create another example. Similar scenes, crops and lossy copies can evade this check.
 
-[SmolVLM LoRA](vision-engine.md) updates a small set of weights for 1–10 epochs. Only a passing adapter is saved. **Keep the exact base** alongside your installation. The adapter alone cannot make predictions. A score below 0.70 asks for review, but unrelated images can still receive a confident answer. There is no captioning or image generation.
+[SmolVLM LoRA](vision-engine.md) updates a small set of weights for 1–10 epochs. Knack scores the original frozen base and saved adapter on the same examples. A passing adapter is an **inactive candidate**. Replace VERSION with its ID. **Keep the exact base** alongside your installation. The adapter alone cannot make predictions. A score below 0.70 asks for review, but unrelated images can still receive a confident answer. There is no captioning or image generation.
+
+## Update without replacing a working model
+
+Use `knack --workspace work fine-tune routing extra.csv --version PARENT` to continue a supervised Laya checkpoint (four passes by default). For an existing image adapter, add `--text-column image` (one pass by default). Both accept 1–10 passes. Only use new verified labels for the same task. If you have too few for a split, add `--check-source check.csv` with at least ten distinct, fresh examples per category. The combined rows and images must fit the recipe limits. Don't use the reserved independent test split here.
+
+Knack reloads the parent, updates its weights with a fresh optimizer and compares both versions on the same validation examples. Only if those pass does it check the holdout. A lower macro F1, fewer correct examples in any class, more automatic errors, or fewer correct automatic decisions block the update. An unsuccessful gate leaves a report but no new version. A pass isn't a deployment or proof of generalization. [Benchmark](benchmark.md) both on new data. Use `run NAME FILE --version VERSION` for a one-time trial or `use-version NAME VERSION` to switch or roll back the default. No earlier weights are edited.
 
 Both supervised recipes use [the same validation and holdout gates](learning.md#what-the-evidence-means) as text. Neither exports a browser model. Training on CPU may take longer than an assistant's tool timeout; check `models` before retrying.

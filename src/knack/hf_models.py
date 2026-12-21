@@ -10,6 +10,7 @@ import urllib.request
 from importlib.resources import files
 from pathlib import Path
 
+from . import recipes
 from .errors import KnackError
 
 ENV = {"laya": "KNACK_LAYA_DIR", "smolvlm": "KNACK_SMOLVLM_DIR"}
@@ -42,6 +43,8 @@ def catalog() -> dict:
         )
     return {
         "engines": engines,
+        "training": [spec.describe() for spec in recipes.ENGINES.values()],
+        "compact": list(recipes.COMPACT),
         "note": "These are setup checks only. No weights downloaded, opened or tested.",
     }
 
@@ -61,7 +64,7 @@ class _HubRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def fetch(engine: str, destination: Path, *, approved: bool = False) -> dict:
-    if not approved:
+    if approved is not True:
         raise KnackError("Review the size and license first. Downloads need --approve-download.")
     if engine not in ENV:
         raise KnackError("Choose laya or smolvlm.")

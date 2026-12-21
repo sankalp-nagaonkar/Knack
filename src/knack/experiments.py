@@ -6,7 +6,7 @@ import math
 import re
 from pathlib import Path
 
-from . import benchmark, system_one, tuning, workflow
+from . import benchmark, recipes, system_one, tuning, workflow
 from .errors import KnackError
 from .files import _INPUT_TYPES, Workspace, _invalid_constant, _parts, _private, _unique_object
 from .sources import HISTORY, INBOX, RESULTS, check_version, encode, slug, stamp
@@ -109,19 +109,17 @@ def _check_step(step: object, ids: set[str], producers: set[str]) -> None:
         slug(step["name"])
         if len(step["task"]) > 500:
             raise KnackError("Describe the task in no more than 500 characters.")
-        if backend not in ("auto", "builtin", "tuiml", "system1", "vision"):
-            raise KnackError("Choose a supported local training backend.")
-        if backend != "vision" and step.get("epochs", 1) != 1:
-            raise KnackError("Only vision training accepts custom epochs.")
+        recipes.validate_training(backend, step.get("epochs", 1))
     source = step["source"]
     if source == INBOX and op != "run":
         raise KnackError("The sample inbox is for prediction only.")
-    if backend == "vision" and "review_scope" in step:
+    image_input = recipes.modality(backend) == "image"
+    if image_input and "review_scope" in step:
         raise KnackError("Do not apply text review scopes to vision.")
     _source(
         source,
         local_only=(op == "benchmark" and not source.startswith("dataset:"))
-        or backend == "vision"
+        or image_input
         or "review_scope" in step,
         columns=columns,
     )
@@ -213,13 +211,14 @@ def _summary(result: dict, op: str) -> dict:
     )
     if result.get("test") is not None:
         summary["test"] = _select(result["test"], _METRICS)
-    if op == "fine_tune" and "comparison" in result:
+    if "comparison" in result:
+        summary["reference"] = result["reference"]
         summary["comparison"] = {
             stage: {
                 side: _select(result["comparison"][stage][side], _METRICS)
                 for side in ("before", "after")
             }
-            for stage in ("validation", "holdout")
+            for stage in ("validation", "holdout", "fresh")
             if stage in result["comparison"]
         }
     if op == "benchmark":

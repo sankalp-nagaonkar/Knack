@@ -270,7 +270,7 @@ def test_reserved_holdout_cannot_gate_an_update(saved, monkeypatch):
         result.evaluation_only = source == check
         return result
 
-    monkeypatch.setattr(tuning, "resolve", reserved)
+    monkeypatch.setattr(workflow, "resolve", reserved)
     with pytest.raises(KnackError, match="training split"):
         tuning.fine_tune(ws, _NAME, update, check_source=check)
     assert workflow.list_models(ws)["models"][0]["version"] == parent["version"]

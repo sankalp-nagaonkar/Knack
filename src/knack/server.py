@@ -248,6 +248,7 @@ def create_server(ws: Workspace) -> MCPServer:
         min_f1 is minimum macro F1 (0 to 1). Default auto compares compact text models.
         With approval use system1 for supervised Laya, or vision for SmolVLM LoRA (1–10
         epochs) using approved PNG/JPEG paths in text_column. Both require optional setup.
+        Adapters are compared to their base and remain inactive until selected.
         Only with confirmation, pass the review_scope returned for scoped text decisions."""
         result = call(
             workflow.fit_and_evaluate,
@@ -270,12 +271,12 @@ def create_server(ws: Workspace) -> MCPServer:
         version: str,
         check_source: str | None = None,
         min_f1: float | None = None,
-        epochs: int = 4,
+        epochs: int | None = None,
         text_column: str | None = None,
         label_column: str | None = None,
         review_scope: str | None = None,
     ) -> dict:
-        """Continue one approved supervised System 1 version with fresh verified labels.
+        """Continue one approved System 1 model or adapter with fresh verified labels.
         Same task and categories. Use 10+ new examples per class, or for small updates give
         check_source with 10+ separate fresh examples per class covering old and new behavior.
         Excludes seen rows; compares before and after. A passing child stays inactive until explicitly selected."""

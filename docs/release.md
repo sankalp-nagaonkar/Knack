@@ -21,12 +21,13 @@ scratch="$(cd "$scratch" && pwd -P)"
 export KNACK_TEST_BUNDLE_ROOT="$scratch/Knack extension"
 export UV_CACHE_DIR="$scratch/cache"
 export UV_PYTHON_INSTALL_DIR="$scratch/python"
-.venv/bin/pytest -q tests/test_mcp.py
-UV_OFFLINE=1 .venv/bin/pytest -q tests/test_mcp.py
+set -- tests/test_mcp.py tests/test_public_data.py::test_real_mcp_catalog_only_discloses_pinned_originals
+.venv/bin/pytest -q "$@"
+UV_OFFLINE=1 .venv/bin/pytest -q "$@"
 unset KNACK_TEST_BUNDLE_ROOT UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 ```
 
-Use a clean environment and a PATH containing uv but no suitable Python for a true Python-provisioning test. Invoke pytest by absolute path. Confirm the extension's new interpreter points into the temporary Python installation; merely clearing the package cache doesn't guarantee a cold Python start. The second test replays the bundled public labels across nine sheets and compares model bytes. It isn't a human study.
+Use a clean environment and a PATH containing uv but no suitable Python for a true Python-provisioning test. Invoke pytest by absolute path. Confirm the extension's new interpreter points into the temporary Python installation; merely clearing the package cache doesn't guarantee a cold Python start. These checks include preservation of the default, the offline lookup override, and masking private aliases in both MCP response channels. The replay uses the bundled public labels across nine sheets and compares model bytes. It isn't a human study.
 
 On macOS with `sandbox-exec`, prefix a prepared test command with `sandbox-exec -p '(version 1)(allow default)(deny network*)'` for an OS-level network denial. Run the Mac ZIP after extraction, try a clear message and an unfamiliar one, then open the output CSV. Verify that input and output files are distinct. Check `python3.12 -I -S dist/Knack.pyz demo` separately. Run the [independent test audit](samples.md#one-more-check-outside-the-app) only after freezing the winner.
 
@@ -43,6 +44,12 @@ NODE_PATH="$qa/node_modules" node scripts/check_browser.cjs dist/Try-Knack.html
 ```
 
 It checks the offline browser context for unexpected page requests and errors, keyboard flow, review/edit/resume, narrow layout, CSV quoting and formula escaping, invalid files, reload and automated axe violations. This doesn't replace manual accessibility testing. Check that the installer, wheel and zipapp all generate the same public page. Rebuild twice with the same interpreter and compare all five files, including the wheel. Do not use an old `dist/` as input.
+
+## Before opening a repository or distributing a build
+
+- Check the complete reachable Git history, author addresses, PRs, comments, workflow logs and artifacts, not just the current files. Run a local secret scan with findings redacted. Review binary files, data provenance, licenses and the exact contents of each archive. Never upload private files to a scanner.
+- Check dependency advisories for the locked public packages (for example, `uv audit --locked`, which uses an online advisory service). An empty scan isn't proof of safety. Distinguish disabled or unavailable checks from checks that passed.
+- Verify the repository description and documentation match available features. Check Actions permissions, fork approvals, branch rules and private security reporting. Hosted tests are opt-in on private repositories; opening the repository enables them on subsequent pushes to main and pull requests. Never expose credentials to code from forks.
 
 ## Human checks and release boundary
 

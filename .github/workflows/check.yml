@@ -33,8 +33,9 @@ jobs:
           test -s dist/Try-Knack.html
           .venv/bin/python -m zipfile -e dist/Knack.mcpb "$RUNNER_TEMP/Knack extension"
           export KNACK_TEST_BUNDLE_ROOT="$RUNNER_TEMP/Knack extension"
-          .venv/bin/pytest tests/test_mcp.py -q
-          UV_OFFLINE=1 .venv/bin/pytest tests/test_mcp.py -q
+          set -- tests/test_mcp.py tests/test_public_data.py::test_real_mcp_catalog_only_discloses_pinned_originals
+          .venv/bin/pytest -q "$@"
+          UV_OFFLINE=1 .venv/bin/pytest -q "$@"
       - name: Check optional TuiML and wheel
         run: |
           uv sync --locked --extra tuiml

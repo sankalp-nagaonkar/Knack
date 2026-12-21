@@ -53,24 +53,54 @@ def _lookup(ws: Workspace, key: str, version: str | None) -> tuple[str, dict]:
         versions = ws.children(path)
         if not versions:
             raise KnackError("No saved model with that name. List your models or train one first.")
-        version = max(versions)
+        version = _active(ws, key, versions)
     receipt = read_record(ws, f"{path}/{check_version(version)}/receipt.json")
     return version, receipt
 
 
+def _active(ws: Workspace, key: str, versions: list[str]) -> str:
+    latest = max(versions)
+    # An explicit selection remains in effect until another selection or a new fit.
+    folder = f".knack/selections/{slug(key)}"
+    event = max(ws.children(folder), default="")
+    if event > latest:
+        selection = read_record(ws, f"{folder}/{check_version(event)}/choice.json")
+        version = selection.get("version")
+        if version not in versions:
+            raise KnackError("The selected version is missing. Restore it or choose another.")
+        return version
+    return latest
+
+
+def use_version(ws: Workspace, name: str, version: str) -> dict:
+    """Append a reversible default selection; never alter a model or its history."""
+    key = slug(name)
+    version, receipt, _, _ = _restore(ws, key, check_version(version))
+    if "index_sha256" in receipt:
+        _index(ws, key, version, receipt)
+    event = stamp()
+    ws.save(f".knack/selections/{key}/{event}/choice.json", encode({"version": version}))
+    return {"name": key, "version": version, "selection": event, "status": "selected"}
+
+
 def list_models(ws: Workspace, name: str | None = None) -> dict:
-    """List latest versions by default or the history for one name."""
+    """List active versions by default or the history for one name."""
     keys = [slug(name)] if name else ws.children(REGISTRY)
     models = []
     for key in keys:
         versions = sorted(ws.children(f"{REGISTRY}/{slug(key)}"), reverse=True)
-        for version in versions if name else versions[:1]:
+        if not versions:
+            continue
+        active = _active(ws, key, versions)
+        for version in versions if name else [active]:
             _, receipt = _lookup(ws, key, version)
             models.append(
                 {
                     "name": key,
                     "version": version,
                     "folder": _folder(key, version),
+                    "active": version == active,
+                    "parent_version": receipt.get("parent_version"),
                     "recipe": receipt.get("recipe", "text"),
                     "macro_f1": receipt["macro_f1"],
                     "bytes": receipt["bytes"],
@@ -149,6 +179,7 @@ def fit_and_evaluate(
     if not info["ready_to_try"]:
         return {"status": "more_labels_needed", **info}
     labeled = [(text, label) for text, label in data.rows if label is not None]
+    config = None
     if backend in advanced.ENGINES:
         artifacts, config, report = advanced.train(backend, batch, task.strip(), min_f1, epochs)
         recipe = backend
@@ -172,6 +203,9 @@ def fit_and_evaluate(
     card = {
         "name": key,
         "version": version,
+        "operation": "train",
+        "backend": backend,
+        "epochs": epochs,
         "task": task.strip(),
         "recipe": recipe,
         "source": source,
@@ -191,9 +225,15 @@ def fit_and_evaluate(
         card["data_credit"] = json.loads(
             files("knack").joinpath("samples", "source.json").read_text(encoding="utf-8")
         )
+    return _publish(ws, card, result, artifacts, config, assessment.index_bytes(labeled))
+
+
+def _publish(ws, card, result, artifacts, config, index):
+    key, version, recipe = card["name"], card["version"], card["recipe"]
+    report = card["evaluation"]
     if artifacts is None:
         path = f"{RESULTS}/evaluation-{key}-{version}.json"
-        result["reason"] = card["reason"] = _failure(report)
+        result["reason"] = card["reason"] = report.get("reason") or _failure(report)
         ws.save(path, encode(card))
         return {
             "status": "target_missed",
@@ -204,9 +244,13 @@ def fit_and_evaluate(
     folder = _folder(key, version)
     weights_bytes = sum(map(len, artifacts.values()))
     if recipe == "text":
+        payload = artifacts["model.json"]
+        model = json.loads(payload)
         card.update({"model_sha256": _sha(payload), "model_bytes": len(payload)})
         ws.save(f"{folder}/predict.py", files("knack").joinpath("predict.py").read_bytes())
-        ws.save(f"{folder}/Sort.html", portable_page(key, model, report, demo=source == HISTORY))
+        ws.save(
+            f"{folder}/Sort.html", portable_page(key, model, report, demo=card["source"] == HISTORY)
+        )
         result["browser"] = f"{folder}/Sort.html"
         instructions = (
             "Open Sort.html in a recent browser. It works without a connection.\n"
@@ -240,7 +284,6 @@ def fit_and_evaluate(
             f"{instructions}\n\nA score is not a guarantee. Check any row marked for review.\n"
         ).encode(),
     )
-    index = assessment.index_bytes(labeled)
     ws.save(_index_path(key, version), index)
     # Nothing in the version registry until weights, report and private index exist.
     receipt = {
@@ -249,6 +292,8 @@ def fit_and_evaluate(
         "index_sha256": _sha(index),
         "bytes": weights_bytes,
         "macro_f1": report["test"]["macro_f1"],
+        "min_f1": card["min_f1"],
+        "parent_version": card.get("parent_version"),
     }
     if recipe == "text":
         receipt["sha256"] = hashes["model.json"]
@@ -270,6 +315,18 @@ def _sha(content: bytes) -> str:
 
 def _index_path(key: str, version: str) -> str:
     return f".knack/indexes/{key}/{version}.bin"
+
+
+def _index(ws, key, version, receipt):
+    if "index_sha256" not in receipt:
+        raise KnackError("This older version lacks an assessment index. Train a new version first.")
+    try:
+        index = ws.load(_index_path(key, version))
+    except KnackError:
+        raise KnackError("Restore this version's missing or unreadable assessment index.") from None
+    if _sha(index) != receipt["index_sha256"]:
+        raise KnackError("The assessment index changed. Restore this version's original index.")
+    return index
 
 
 def _restore(ws: Workspace, key: str, version: str | None) -> tuple[str, dict, dict, dict]:
@@ -327,11 +384,7 @@ def assess_saved(
     """Evaluate frozen weights only on labeled inputs absent during fitting."""
     key = slug(name)
     version, receipt, config, artifacts = _restore(ws, key, version)
-    if "index_sha256" not in receipt:
-        raise KnackError("This older version lacks an assessment index. Train a new version first.")
-    index = ws.load(_index_path(key, version))
-    if _sha(index) != receipt["index_sha256"]:
-        raise KnackError("The assessment index changed. Restore this version's original index.")
+    index = _index(ws, key, version, receipt)
     recipe = receipt["recipe"]
     data = _data(ws, recipe, source, text_column, label_column, review_scope)
     batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
@@ -350,6 +403,9 @@ def assess_saved(
                 "source": source,
                 "review_scope": review_scope,
                 "human_reviewed": data.confirmed,
+                "fingerprint": data.fingerprint,
+                "text_column": text_column,
+                "label_column": label_column,
                 "provenance": data.provenance,
                 "files_sha256": receipt["files"],
                 **evidence,

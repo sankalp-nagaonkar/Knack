@@ -41,16 +41,8 @@ def _load(ws: Workspace, name: str, version: str | None) -> tuple[_Saved, bytes]
         resolved, receipt, config, artifacts = workflow._restore(ws, name, version)
     except (KeyError, TypeError, ValueError, RecursionError):
         raise KnackError("A saved model is damaged. Restore a trusted copy.") from None
-    if "index_sha256" not in receipt:
-        raise KnackError("This older version lacks an assessment index. Train a new version first.")
-    try:
-        index = ws.load(workflow._index_path(name, resolved))
-    except KnackError:
-        raise KnackError("Restore this version's missing or unreadable assessment index.") from None
-    index_sha256 = workflow._sha(index)
-    if index_sha256 != receipt["index_sha256"]:
-        raise KnackError("The assessment index changed. Restore this version's original index.")
-
+    index = workflow._index(ws, name, resolved, receipt)
+    index_sha256 = receipt["index_sha256"]
     labels = config.get("labels") if isinstance(config, dict) else None
     model_bytes = receipt.get("bytes")
     if (
@@ -67,50 +59,6 @@ def _load(ws: Workspace, name: str, version: str | None) -> tuple[_Saved, bytes]
     return _Saved(
         name, resolved, recipe, labels, config, artifacts, model_bytes, hashes, index_sha256
     ), index
-
-
-def _fresh_rows(
-    labels: list[str], indexes: list[bytes], rows: list[tuple[str, str | None]]
-) -> tuple[list[tuple[str, str]], dict]:
-    # Match assessment's filtering rules against the union, not individual model partitions.
-    seen_keys: set[bytes] = set()
-    for index in indexes:
-        seen_keys.update(assessment._read_index(index))
-    known = set(labels)
-    labels_by_key: dict[bytes, str] = {}
-    coverage: set[str] = set()
-    tests: list[tuple[str, str]] = []
-    duplicates = seen = unlabeled = 0
-    for row in rows:
-        text, label = assessment._row(row)
-        if label is None:
-            unlabeled += 1
-            continue
-        if label not in known:
-            raise KnackError("Use only categories from the saved models for benchmark labels.")
-        key = assessment._key_digest(text)
-        prior = labels_by_key.get(key)
-        if prior is not None and prior != label:
-            raise KnackError("The same normalized input has different benchmark labels. Fix them.")
-        labels_by_key[key] = label
-        if key in seen_keys:
-            seen += 1
-        elif prior is not None:
-            duplicates += 1
-        else:
-            tests.append((text, label))
-            coverage.add(label)
-    if not tests:
-        raise KnackError("Provide fresh labeled inputs not used by any compared model.")
-    if coverage != known:
-        raise KnackError("Provide at least one unseen labeled input for every model category.")
-    return tests, {
-        "rows": len(rows),
-        "tested": len(tests),
-        "duplicates": duplicates,
-        "seen": seen,
-        "unlabeled": unlabeled,
-    }
 
 
 def _measure(
@@ -185,7 +133,8 @@ def compare(
     recipe = next(recipe for recipe in ("vision", "system1", "text") if recipe in recipes)
     data = workflow._data(ws, recipe, source, text_column, label_column, review_scope)
     batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
-    rows, counts = _fresh_rows(labels, [index for _, index in loaded.values()], batch.rows)
+    index = assessment.combine_indexes([index for _, index in loaded.values()])
+    rows, counts = assessment.fresh_rows(labels, index, batch.rows)
     summaries, evidence = [], []
     for model in saved:
         summary, details = _measure(model, batch, rows, repeats)

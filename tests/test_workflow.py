@@ -55,6 +55,7 @@ def test_fresh_session_and_changed_artifacts(tmp_path):
         )
 
     first = run("demo", "--backend", "builtin")
+    run("use-version", "card-mail", first["training"]["version"])
     second = run("demo", "--backend", "builtin")
     a, b = first["training"], second["training"]
     assert a["version"] != b["version"]
@@ -62,17 +63,39 @@ def test_fresh_session_and_changed_artifacts(tmp_path):
         b["version"],
         a["version"],
     ]
-    assert run("models")["models"][0]["version"] == b["version"]
-    assert run("run", b["name"], sources.INBOX)["version"] == b["version"]
+    assert a["activation"] == "active" and b["activation"] == "candidate"
+    assert second["batch"]["version"] == b["version"]
+    assert run("models")["models"][0]["version"] == a["version"]
+    assert run("run", b["name"], sources.INBOX)["version"] == a["version"]
     early = run("run", a["name"], sources.INBOX, "--version", a["version"])
     assert early["version"] == a["version"]
     assert early["file"] != first["batch"]["file"]
     assert (tmp_path / early["file"]).read_bytes() == (
         tmp_path / first["batch"]["file"]
     ).read_bytes()
+    run("use-version", b["name"], b["version"])
     (tmp_path / b["folder"] / "model.json").write_text("{}")
     with pytest.raises(KnackError, match="changed"):
         workflow.run_saved(Workspace(tmp_path), b["name"], sources.INBOX)
+
+
+def test_missing_default_allows_listing_but_not_automatic_rollback(tmp_path):
+    ws = Workspace(tmp_path)
+    first = workflow.demo(ws, "builtin")["training"]
+    second = workflow.demo(ws, "builtin")["training"]
+    workflow.use_version(ws, first["name"], second["version"])
+    shutil.rmtree(tmp_path / workflow.REGISTRY / first["name"] / second["version"])
+    other = workflow.fit_and_evaluate(ws, "other", "Sort", sources.HISTORY, backend="builtin")
+    with pytest.raises(KnackError, match="selected version is missing"):
+        workflow.run_saved(ws, first["name"], sources.INBOX)
+    assert {m["version"] for m in workflow.list_models(ws)["models"]} == {
+        first["version"],
+        other["version"],
+    }
+    [survivor] = workflow.list_models(ws, first["name"])["models"]
+    assert "missing" in survivor["warning"] and not survivor["active"]
+    workflow.use_version(ws, first["name"], survivor["version"])
+    assert workflow.run_saved(ws, first["name"], sources.INBOX)["version"] == first["version"]
 
 
 def test_review_workflow_never_trains_on_guesses(tmp_path):

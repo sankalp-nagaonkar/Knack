@@ -214,6 +214,8 @@ def _print_demo(result: dict, root: Path) -> None:
         f"{test['macro_f1']:.1%} macro F1, {test['review_rate']:.1%} flagged for review."
     )
     print(f"Saved {model['name']} ({model['model_bytes']:,} bytes).")
+    if model["activation"] == "candidate":
+        print(f"No default changed. To reuse this demo, specify --version {model['version']}.")
     print(f"\nProcessed {batch['rows']} new messages. Check {batch['needs_review']} by hand.")
     print(f"  Results: {root / batch['file']}")
     print(f"  Model:   {root / model['folder']}")

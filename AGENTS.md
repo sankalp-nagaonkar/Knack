@@ -11,8 +11,9 @@ Read [the mission](docs/mission.md), [interfaces](docs/contributing.md) and [han
 ## Invariants for model changes
 
 - Keep the default path light, including package imports, the Mac zipapp and the self-contained browser model. Preserve compact JSON inference on old models. Do not silently migrate legacy review logs or invent missing assessment indexes.
-- Match the 14-tool [contract](docs/contributing.md#02-client-contract) in source, manifest, skill and tests. Keep downloads outside MCP. No direct assistant access to raw workspace examples. Re-test both MCP channels, including after a restart.
+- Match the 20-tool [contract](docs/contributing.md#03-client-contract) in source, manifest, skill and tests. Keep downloads outside MCP. No direct assistant access to raw workspace examples. Re-test both MCP channels, including after a restart.
 - Never promote an unlabeled row, prediction, blank decision cell or generated example to an observed label. Require an explicit review scope to reuse human corrections. Never apply a text review to an image. Review the repeated-call, wrong-scope, changed-base and failed-gate cases.
+- Add new model families via the [recipe runtime](docs/contributing.md#adding-a-training-recipe). Keep the default path light. Stage adapters, updates and scripted fits until explicitly selected.
 - Test small fixtures separately from public pretrained weights. Passing serialization and optimization checks is not evidence of accuracy. State data source, count, denominator, review burden and automatic errors for benchmarks. Keep release notes honest about unsupported clients and providers.
 
 ## Delegation on Herdr Core

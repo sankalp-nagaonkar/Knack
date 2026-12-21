@@ -8,7 +8,7 @@ from importlib.resources import files
 from time import perf_counter
 from typing import Literal
 
-from . import advanced, assessment, learning, predict
+from . import advanced, assessment, hf_models, learning, predict, recipes
 from .errors import KnackError
 from .files import Workspace, csv_bytes
 from .portable import portable_page
@@ -25,7 +25,7 @@ from .sources import (
     stamp,
 )
 
-Backend = Literal["auto", "builtin", "tuiml", "system1", "vision"]
+Backend = Literal[*recipes.BACKENDS]
 REGISTRY = ".knack/models"
 DEMO_NAME = "card-mail"
 DEMO_TASK = "Sort card messages into Delivery, PIN or Refund. Flag uncertain messages."
@@ -86,8 +86,8 @@ def use_version(ws: Workspace, name: str, version: str) -> dict:
     version, receipt, config, _ = _restore(ws, key, check_version(version))
     if "recipe" in receipt or "files" in receipt or "index_sha256" in receipt:
         assessment._read_index(_index(ws, key, version, receipt))
-    if receipt.get("recipe") == "vision":
-        advanced.vision_base(config["base_sha256"])
+    if receipt.get("recipe", "text") != "text":
+        advanced.bind(recipes.recipe(receipt["recipe"]), config)
     event = stamp()
     ws.publish_record(f".knack/selections/{key}/{event}/choice.json", encode({"version": version}))
     return {"name": key, "version": version, "selection": event, "status": "selected"}
@@ -130,6 +130,8 @@ def _evidence(report: dict) -> dict:
         "duplicates": report["duplicates"],
         "candidates": len(report["candidates"]),
     }
+    if "comparison" in report:
+        result.update(reference=report["reference"], comparison=report["comparison"])
     if test is not None:
         result["test"] = {
             key: test[key]
@@ -152,7 +154,7 @@ def _failure(report: dict) -> str:
 
 
 def _data(ws, recipe, source, text_column, label_column=None, review_scope=None):
-    if recipe == "vision" and (
+    if recipes.modality(recipe) == "image" and (
         source in (HISTORY, INBOX) or source.startswith(("lesson:", "dataset:")) or review_scope
     ):
         raise KnackError("Use an approved local file of image paths, not a lesson or text review.")
@@ -181,8 +183,7 @@ def fit_and_evaluate(
         raise KnackError("Choose a minimum macro F1 between zero and one.")
     if source == INBOX:
         raise KnackError("The sample inbox is for prediction only. Use demo:history to train.")
-    if backend != "vision" and epochs != 1:
-        raise KnackError("Only vision accepts custom epochs.")
+    recipes.validate_training(backend, epochs)
     data = _data(ws, backend, source, text_column, label_column, review_scope)
     if data.evaluation_only:
         raise KnackError("Use a training split. Keep this dataset for assessment or benchmarking.")
@@ -194,7 +195,8 @@ def fit_and_evaluate(
         return {"status": "more_labels_needed", **info}
     labeled = [(text, label) for text, label in data.rows if label is not None]
     config = None
-    if backend in advanced.ENGINES:
+    if backend in recipes.ENGINES:
+        stage_only = stage_only or recipes.recipe(backend).compare_base
         artifacts, config, report = advanced.train(backend, batch, task.strip(), min_f1, epochs)
         recipe = backend
     else:
@@ -248,6 +250,11 @@ def fit_and_evaluate(
 def _publish(ws, card, result, artifacts, config, index):
     key, version, recipe = card["name"], card["version"], card["recipe"]
     report = card["evaluation"]
+    if recipe in recipes.ENGINES:
+        card["training_recipe"] = recipes.recipe(recipe).describe()
+        card["split_sha256"] = report["split_sha256"]
+        if config.get("base_sha256"):
+            card["base_sha256"] = config["base_sha256"]
     if artifacts is None:
         path = f"{RESULTS}/evaluation-{key}-{version}.json"
         result["reason"] = card["reason"] = report.get("reason") or _failure(report)
@@ -278,15 +285,18 @@ def _publish(ws, card, result, artifacts, config, index):
     else:
         artifacts["recipe.json"] = encode(config)
         instructions = (
-            f"Use the Knack {recipe} extra in the original workspace.\n"
+            f"Use the Knack {recipe} runtime in the original workspace.\n"
             f"  knack --workspace FOLDER run {key} NEW_FILE --version {version}\n"
             "Keep recipe.json and the accompanying safetensors files together."
         )
-        if recipe == "vision":
+        spec = recipes.recipe(recipe)
+        if spec.base:
             instructions += (
-                "\nThis is a LoRA adapter, not the base model. Set KNACK_SMOLVLM_DIR"
-                " to the same trusted base. Use a list of image paths for NEW_FILE."
+                f"\nThis adapter requires its original base. Set {hf_models.ENV[spec.base]}"
+                " to the same trusted checkpoint."
             )
+        if spec.modality == "image":
+            instructions += " Use a list of image paths for NEW_FILE."
     hashes = {name: _sha(content) for name, content in artifacts.items()}
     card["files_sha256"] = hashes
     for filename, content in artifacts.items():
@@ -360,14 +370,7 @@ def _restore(ws: Workspace, key: str, version: str | None) -> tuple[str, dict, d
     if recipe == "text":
         expected = {"model.json": receipt["sha256"]}  # Includes 0.1 exports.
     else:
-        if recipe == "vision":
-            required = {"adapter_config.json", "adapter_model.safetensors"}
-        elif recipe == "system1":
-            from .laya_engine import _FILES
-
-            required = set(_FILES)
-        else:
-            raise KnackError("Unknown model recipe. Choose a trusted version.")
+        required = set(recipes.recipe(recipe).files)
         expected = receipt["files"]
         if set(expected) != required | {"recipe.json"}:
             raise KnackError("Incomplete model receipt. Restore a trusted version.")
@@ -380,6 +383,8 @@ def _restore(ws: Workspace, key: str, version: str | None) -> tuple[str, dict, d
             )
         artifacts[name] = payload
     config = json.loads(artifacts.pop("model.json" if recipe == "text" else "recipe.json"))
+    if recipe != "text":
+        recipes.recipe(recipe).check_config(config)
     return version, receipt, config, artifacts
 
 
@@ -414,10 +419,23 @@ def assess_saved(
     batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
     rows, counts = assessment.fresh_rows(config["labels"], index, batch.rows)
     start = perf_counter()
-    decisions = _predict(recipe, artifacts, config, batch, [text for text, _ in rows])
+    texts = [text for text, _ in rows]
+    before = None
+    if recipe in recipes.ENGINES and recipes.recipe(recipe).compare_base:
+        decisions = advanced.decide(recipe, None, config, batch, texts)
+        before = learning.metrics(config["labels"], rows, decisions, perf_counter() - start)
+    start = perf_counter()
+    decisions = _predict(recipe, artifacts, config, batch, texts)
     test = learning.metrics(config["labels"], rows, decisions, perf_counter() - start)
     path = f"{RESULTS}/assessment-{key}-{stamp()}.json"
     evidence = assessment.summary(counts, test)
+    if before is not None:
+        evidence.update(
+            reference="frozen_base",
+            comparison={
+                "fresh": {"before": advanced.aggregate(before), "after": advanced.aggregate(test)}
+            },
+        )
     ws.save(
         path,
         encode(
@@ -475,7 +493,7 @@ def run_saved(
             ]
         )
     path = f"{RESULTS}/{key}-{stamp()}.csv"
-    input_name = "image" if recipe == "vision" else "message"
+    input_name = "image" if recipes.modality(recipe) == "image" else "message"
     ws.save(path, csv_bytes(["row", input_name, "action", "suggested_category", "score"], output))
     return {
         "name": key,

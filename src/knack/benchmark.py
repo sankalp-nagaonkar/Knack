@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from statistics import median
 from time import perf_counter_ns
 
-from . import advanced, assessment, learning, workflow
+from . import advanced, assessment, learning, recipes, workflow
 from .errors import KnackError
 from .files import Workspace
 from .sources import HISTORY, INBOX, RESULTS, check_version, encode, slug, stamp
@@ -92,7 +92,7 @@ def _measure(
         "per_label": quality["per_label"],
         "mistakes": quality["mistakes"],
     }
-    if model.recipe == "vision":
+    if "base_sha256" in model.config:
         evidence["base_sha256"] = model.config["base_sha256"]
     return summary, evidence
 
@@ -124,13 +124,14 @@ def compare(
         if ref not in loaded:
             loaded[ref] = _load(ws, *ref)
     saved = [loaded[ref][0] for ref in refs]
-    recipes = {model.recipe for model in saved}
-    if "vision" in recipes and len(recipes) > 1:
+    keys = {model.recipe for model in saved}
+    if len({recipes.modality(key) for key in keys}) > 1:
         raise KnackError("Compare only text models together or only vision models together.")
     labels = saved[0].labels
     if any(set(model.labels) != set(labels) for model in saved[1:]):
         raise KnackError("Choose models with the same categories for a benchmark.")
-    recipe = next(recipe for recipe in ("vision", "system1", "text") if recipe in recipes)
+    # All versions must accept the input; decode images only once.
+    recipe = min(keys, key=lambda key: recipes.recipe(key).max_rows if key != "text" else 100_000)
     data = workflow._data(ws, recipe, source, text_column, label_column, review_scope)
     batch = advanced.inputs(ws, recipe, data.rows, labeled_only=True)
     indexes = [index for _, index in loaded.values()]

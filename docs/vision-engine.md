@@ -21,6 +21,7 @@ adapter = model.export()
 reopened = VisionModel(base_dir, question, options, adapter)
 ```
 
+- To compare predictions against the unmodified base, use `VisionModel(base_dir, question, options, frozen=True)` without an adapter. It cannot be trained. To continue training instead, reopen the saved adapter as above and call `fit` with new training images. This starts a fresh optimizer. The higher-level [update workflow](recipes.md#update-without-replacing-a-working-model) compares against the parent and keeps a passing version inactive until selected.
 - `base_dir` is a `Path`. Supply a plain, printable question of up to 512 characters and distinct names of up to 128 characters. Neither may contain `<` or line breaks. Keep the **same question, option order and base** when reopening. The caller must store and verify these separately from the adapter.
 - `training_pairs` is a nonempty list of `(image_bytes, category_name)` pairs. The caller approves data, limits the batch, removes duplicates, splits examples and measures quality. Supply only training images to `fit`. If training raises `KnackError`, discard that instance; some steps may already have run.
 - Use still PNG or JPEG files up to 16 MiB, 16 million pixels and 8192 pixels per edge. `_decode` applies EXIF orientation and returns RGB pixels. The processor uses one square view (512 × 512 for this base), without splitting into tiles. Small details and aspect ratios can be lost.

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import secrets
 import stat
 import unicodedata
 from collections.abc import Iterator
@@ -171,7 +172,11 @@ class Workspace:
                         for count, entry in enumerate(entries, 1):
                             if count > _MAX_ENTRIES:
                                 raise KnackError("Too many entries in the private folder.")
-                            if _addressable(entry.name) and entry.is_dir(follow_symlinks=False):
+                            if (
+                                not entry.name.startswith(".pending-")
+                                and _addressable(entry.name)
+                                and entry.is_dir(follow_symlinks=False)
+                            ):
                                 found.append(entry.name)
                 except FileNotFoundError:
                     return []
@@ -218,26 +223,8 @@ class Workspace:
             raise KnackError("Choose a visible CSV, TSV, JSONL or TXT input outside Knack outputs.")
         if suffix == ".txt" and (text_column is not None or label_column is not None):
             raise KnackError("TXT inputs have one message per line, without columns.")
-        try:
-            raw = self._read_bytes(parts, _INPUT_BYTES)
-            data = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            raise KnackError("Save the input as UTF-8 and try again.") from None
-        with io.StringIO(data, newline="") as lines:
-            if suffix in {".csv", ".tsv"}:
-                records = _table(
-                    lines, "," if suffix == ".csv" else "\t", text_column, label_column
-                )
-            elif suffix == ".jsonl":
-                records = _jsonl(lines, text_column, label_column)
-            else:
-                records = ((line.rstrip("\r\n"), None) for line in lines if line.strip())
-            result = []
-            for record in records:
-                if len(result) >= _MAX_ROWS:
-                    raise KnackError("The input has too many rows; split it into smaller files.")
-                result.append(record)
-            return result, hashlib.sha256(raw).hexdigest()
+        raw = self._read_bytes(parts, _INPUT_BYTES)
+        return parse_rows(raw, suffix, text_column, label_column), hashlib.sha256(raw).hexdigest()
 
     def read_image(self, name: str) -> bytes:
         """Read only a visible image selected by an approved local manifest."""
@@ -253,6 +240,38 @@ class Workspace:
     def load(self, name: str) -> bytes:
         """Read a private artifact or other file by its relative name."""
         return self._read_bytes(_parts(name), _ARTIFACT_BYTES)
+
+    def publish_record(self, name: str, data: bytes) -> None:
+        """Expose a new, single-record version directory only after a complete write."""
+        parts = _parts(name)
+        if len(parts) < 4 or parts[0] != ".knack" or len(data) > _ARTIFACT_BYTES:
+            raise KnackError("Choose a bounded, private version record.")
+        pending = ".pending-" + secrets.token_hex(16)
+        version, record = parts[-2:]
+        try:
+            with self._root() as root, _directory(root, parts[:-2], create=True) as parent:
+                os.mkdir(pending, mode=0o700, dir_fd=parent)
+                # An interrupted write can leave a hidden draft, never a half-visible version.
+                with _directory(parent, [pending]) as stage:
+                    fd = os.open(
+                        record,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        0o600,
+                        dir_fd=stage,
+                    )
+                    with os.fdopen(fd, "wb") as stream:
+                        stream.write(data)
+                try:
+                    os.stat(version, dir_fd=parent, follow_symlinks=False)
+                except FileNotFoundError:
+                    # POSIX directory rename can't replace another completed (nonempty) version.
+                    os.rename(pending, version, src_dir_fd=parent, dst_dir_fd=parent)
+                else:
+                    raise KnackError("The version already exists; choose a new one.")
+        except (OSError, ValueError):
+            raise KnackError(
+                "Could not publish the version; check folder access and free space."
+            ) from None
 
     def save(self, name: str, data: bytes) -> None:
         """Create a new file, refusing to overwrite any existing entry."""
@@ -275,6 +294,38 @@ class Workspace:
             raise KnackError(
                 "Could not save the output; check folder access and free space."
             ) from None
+
+
+def parse_rows(
+    raw: bytes,
+    suffix: str,
+    text_column: str | None,
+    label_column: str | None,
+    *,
+    hub: bool = False,
+) -> list[tuple[str, str | int | None]]:
+    """Share strict row parsing between local files and verified in-memory Hub files."""
+    if len(raw) > _INPUT_BYTES or suffix not in _INPUT_TYPES:
+        raise KnackError("Choose a supported text file up to 16 MiB.")
+    try:
+        data = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise KnackError("Save the input as UTF-8 and try again.") from None
+    with io.StringIO(data, newline="") as lines:
+        if suffix in {".csv", ".tsv"}:
+            records = _table(
+                lines, "," if suffix == ".csv" else "\t", text_column, label_column, hub=hub
+            )
+        elif suffix == ".jsonl":
+            records = _jsonl(lines, text_column, label_column, hub=hub)
+        else:
+            records = ((line.rstrip("\r\n"), None) for line in lines if line.strip())
+        result = []
+        for record in records:
+            if len(result) >= _MAX_ROWS:
+                raise KnackError("The input has too many rows; split it into smaller files.")
+            result.append(record)
+        return result
 
 
 def _column_key(name: str) -> str:
@@ -340,13 +391,20 @@ def _table_lines(lines: Iterator[str], delimiter: str) -> Iterator[str]:
 
 
 def _table(
-    lines: Iterator[str], delimiter: str, text_column: str | None, label_column: str | None
+    lines: Iterator[str],
+    delimiter: str,
+    text_column: str | None,
+    label_column: str | None,
+    *,
+    hub: bool = False,
 ) -> Iterator[tuple[str, str | None]]:
     reader = csv.reader(_table_lines(lines, delimiter), delimiter=delimiter, strict=True)
     try:
         headers = next((row for row in reader if row), None)
         if headers is None:
             raise KnackError("Add a header row with a text column to the table.")
+        if hub and (text_column not in headers or label_column not in headers):
+            raise KnackError("Match the exact dataset column names, including capitalization.")
         if len(set(headers)) != len(headers):
             raise KnackError("Give each table column a unique name.")
         text_name = _column(headers, text_column, label=False, row=reader.line_num)
@@ -384,8 +442,12 @@ def _invalid_constant(_: str) -> None:
 
 
 def _jsonl(
-    lines: Iterator[str], text_column: str | None, label_column: str | None
-) -> Iterator[tuple[str, str | None]]:
+    lines: Iterator[str],
+    text_column: str | None,
+    label_column: str | None,
+    *,
+    hub: bool = False,
+) -> Iterator[tuple[str, str | int | None]]:
     for row, line in enumerate(lines, 1):
         if not line.strip():
             continue
@@ -398,12 +460,19 @@ def _jsonl(
         if not isinstance(obj, dict):
             raise KnackError(f"Line {row} needs a JSON object containing a message.")
         names = list(obj)
+        if hub and (text_column not in names or label_column not in names):
+            raise KnackError("Match the exact dataset column names, including capitalization.")
         text_name = _column(names, text_column, label=False, row=row)
         label_name = _column(names, label_column, label=True, row=row)
         if text_name == label_name:
             raise KnackError("Choose different columns for the message and label.")
         assert text_name is not None
-        yield _record(obj[text_name], obj[label_name] if label_name is not None else None, row)
+        label = obj[label_name] if label_name is not None else None
+        if hub and type(label) is int:
+            message, _ = _record(obj[text_name], None, row)
+            yield message, label
+        else:
+            yield _record(obj[text_name], label, row)
 
 
 def _safe_cell(value: str) -> str:

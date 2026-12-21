@@ -2,9 +2,11 @@
 
 The demo runs on a Mac. Start with an empty, dedicated folder you control. Avoid your home folder, a folder synchronized to the cloud or an alias to another folder. Nothing requires a Knack account, an API key or a GPU.
 
+**Before connecting an assistant:** file names, summaries and original public categories selected for a recognized import can reach the chat provider. Review the exact words or dataset ID and revision before approving an online Hugging Face lookup. The assistant can supply the approval flag; Knack does not prompt again. To block those lookups in a server you configure, set `KNACK_MCP_OFFLINE=1` in its environment at startup. This doesn't restrict other client tools or installation traffic. [What leaves your computer](../SECURITY.md)
+
 ## Browser sample
 
-Open **Try-Knack.html** from a trusted [build](#build-from-source). This is the simplest option: the public card sorter runs inside your browser without downloading dependencies or sending messages. It doesn't train. See [the walkthrough](demo.md). The repository is private and the builds are drafts; if you cannot see an asset, ask the maintainer for a verified copy.
+Open **Try-Knack.html** from a trusted [build](#build-from-source). This is the simplest option: the public card sorter runs inside your browser without downloading dependencies or sending messages. It doesn't train. See [the walkthrough](demo.md). If a published asset isn't available, build from a trusted checkout. No signed installer is provided.
 
 ## Mac demo
 
@@ -21,7 +23,7 @@ This is an **experimental unsigned extension**, not a listing in the Claude dire
 3. Review the permissions and choose an empty **Knack folder**. Enabling Knack permits reading supported files in that folder and its subfolders and writing results there. On first setup uv may fetch Python and packages, not model weights.
 4. Start a chat. Ask **“Use Knack's public sample. What did it learn and what should I review?”** Approve the tool only if the action matches.
 
-If tools don't appear, check the folder, restart Desktop and check the extension logs for runtime support. In clean local tests the packaged command provisioned Python and the locked packages with uv 0.14.0 and restarted offline. With uv 0.8.16, a cold Python download timed out; a preinstalled 3.12 worked. If your client can't provision Python, use the browser sample or a trusted local install rather than disabling security controls. **Installation through Claude's actual UI has not been verified.** Use the offline demo if your version lacks uv support.
+If tools don't appear, check the folder, restart Desktop and check the extension logs for runtime support. In clean 0.3 tests the packaged command provisioned Python 3.12.16 and the locked packages with uv 0.14.0 and restarted offline. In an earlier test with uv 0.8.16, a cold Python download timed out; a preinstalled 3.12 worked. If your client can't provision Python, use the browser sample or a trusted local install rather than disabling security controls. **Installation through Claude's actual UI has not been verified.** Use the offline demo if your version lacks uv support.
 
 ## Codex
 
@@ -41,7 +43,7 @@ The Codex app-server's MCP client was tested without a model turn. [OpenAI docum
 
 Use a client that supports local stdio MCP. With a locked installation, point it at the absolute path of `.venv/bin/knack-mcp`, set `KNACK_WORKSPACE` to the dedicated absolute folder and optionally provide [the skill](../skills/knack/SKILL.md). The skill is instructions, not the engine. Review project-level configuration before trusting it. Don't grant a general-purpose agent access to your data just to run this demo.
 
-Two separate Pi sessions exercised the public sample and reuse through MCP with the skill. [Verified scope](status.md) distinguishes these from a human trial. For System 1 or images, see [optional local installation](recipes.md). Merely finding a tool doesn't mean the optional dependencies or base are installed.
+Separate Pi sessions exercised the public sample and reuse through MCP with the skill. [Verified scope](status.md) distinguishes these from a human trial. For System 1 or images, see [optional local installation](recipes.md). Merely finding a tool doesn't mean the optional dependencies or base are installed.
 
 ## Terminal
 
@@ -64,7 +66,11 @@ uv run --locked knack --workspace workspace run support demo:inbox
 
 For your own data, try `uv run --locked knack --workspace workspace preview history.csv`. Use [a message and label column](files.md), or [make a private sheet](review.md) before training.
 
-Use `--json` before the command for machine-readable output. Exit status 1 means no model passed or more labels are needed; 2 indicates a user input error. To compare a third candidate from TuiML, use `uv run --locked --extra tuiml knack demo`. The extra installs a much larger set of libraries. It is optional, never installed by the default demo, and not needed to reuse its exports.
+Use `--json` before the command for machine-readable output. Exit status 1 means more labels are needed, a quality goal failed, an experiment stopped or a requested external check failed or was unavailable. An inactive candidate can still exist. Status 2 indicates an input, setup or processing error. To compare a third candidate from TuiML, use `uv run --locked --extra tuiml knack demo`. The extra installs a much larger set of libraries. It is optional, never installed by the default demo, and not needed to reuse its exports.
+
+## No local examples?
+
+Ask for an offline dataset suggestion first. The [dataset guide](datasets.md) explains how to verify labels, approve a specific subset and check it separately. For Parquet sources install the optional reader with `uv sync --locked --extra parquet` and use `.venv/bin/knack`. A plain sync or run may remove extras. The launcher, zipapp and default desktop extension do not install the reader. No assistant tool downloads the files. Use your own terminal for any opt-in authentication; [check token precedence](../SECURITY.md#hugging-face-datasets) first.
 
 ## Build from source
 

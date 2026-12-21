@@ -55,6 +55,15 @@ def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_p
             "src/knack/vision_engine.py",
             "src/knack/laya_engine.py",
             "src/knack/hf_skills.py",
+            "src/knack/tuning.py",
+            "src/knack/recipes.py",
+            "src/knack/experiments.py",
+            "src/knack/benchmark.py",
+            "src/knack/hf_datasets.py",
+            "src/knack/datasets.py",
+            "src/knack/public_data.py",
+            "src/knack/public_datasets.json",
+            "src/knack/_parquet.py",
             "LICENSE",
             "THIRD_PARTY_NOTICES.md",
         ]:
@@ -98,6 +107,12 @@ def test_zipapp_needs_neither_installed_packages_nor_checkout(tmp_path):
         subprocess.check_output([*cmd, "skills"], cwd=tmp_path, env=env, timeout=20)
     )
     assert len(catalog["skills"]) == 18
+    suggestions = json.loads(
+        subprocess.check_output(
+            [*cmd, "datasets", "declined transfers"], cwd=tmp_path, env=env, timeout=20
+        )
+    )
+    assert suggestions["public_datasets"][0]["matching_labels"] == ["declined_transfer"]
     assert batch["rows"] == 12 and (tmp_path / "Knack Demo" / batch["file"]).exists()
 
 

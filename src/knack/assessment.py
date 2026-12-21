@@ -39,6 +39,12 @@ def index_bytes(examples: list[tuple[str, str]]) -> bytes:
         if label is None:
             raise KnackError("Only labeled examples used during fitting belong in the index.")
         keys.add(_key_digest(text))
+    return _encode_keys(keys)
+
+
+def _encode_keys(keys: set[bytes]) -> bytes:
+    if not 1 <= len(keys) <= _MAX_INDEX_ROWS:
+        raise KnackError("A model's combined history must cover 1 to 100,000 unique examples.")
     body = _INDEX_HEADER + b"".join(sorted(keys))
     return body + sha256(body).digest()
 
@@ -64,11 +70,30 @@ def _read_index(index: bytes) -> set[bytes]:
     return keys
 
 
+def combine_indexes(indexes: list[bytes]) -> bytes:
+    """Exclude all earlier fitting and evaluation inputs, even after repeated updates."""
+    keys = set()
+    for index in indexes:
+        keys.update(_read_index(index))
+    return _encode_keys(keys)
+
+
 def fresh_rows(
-    labels: list[str], index: bytes, rows: list[tuple[str, str | None]]
+    labels: list[str],
+    index: bytes | list[bytes],
+    rows: list[tuple[str, str | None]],
+    *,
+    require_all: bool = True,
 ) -> tuple[list[tuple[str, str]], dict]:
-    """Select unique unseen labeled rows without fitting or updating the model."""
-    fitted_keys = _read_index(index)
+    """Select unique unseen labels. Only an update with a separate check may omit classes."""
+    # A comparison can span up to five valid histories. Do not store their union as
+    # a single model index or relax the per-model bound for continued training.
+    indexes = index if isinstance(index, list) else [index]
+    if not 1 <= len(indexes) <= 5:
+        raise KnackError("Compare one to five saved histories.")
+    fitted_keys = set()
+    for prior_index in indexes:
+        fitted_keys.update(_read_index(prior_index))
     known = set(labels)
     if not isinstance(rows, list):
         raise KnackError("Provide a list of assessment rows.")
@@ -97,7 +122,7 @@ def fresh_rows(
             coverage.add(label)
     if not tests:
         raise KnackError("Provide fresh labeled messages not used during fitting.")
-    if coverage != known:
+    if require_all and coverage != known:
         raise KnackError("Provide at least one unseen labeled message for every model category.")
     return tests, {
         "rows": len(rows),

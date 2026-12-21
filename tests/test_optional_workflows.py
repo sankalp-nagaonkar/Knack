@@ -10,7 +10,7 @@ from laya_fixture import make_laya
 from test_mcp import call, connect
 from vision_fixture import make_vision
 
-from knack import advanced, sources, system_one, workflow
+from knack import advanced, sources, system_one, tuning, workflow
 from knack.errors import KnackError
 from knack.files import Workspace
 
@@ -211,6 +211,9 @@ def test_real_vision_gate_reload_new_data_and_base_binding(tmp_path, monkeypatch
             saved = await call(session, "fit_and_evaluate", **kw)
             assert saved["status"] == "saved" and saved["duplicates"] == 1
             assert saved["split"] == {"train": 16, "validation": 4, "test": 4}
+            assert saved["activation"] == "candidate" and saved["reference"] == "frozen_base"
+            assert saved["comparison"]["holdout"]["after"]["accuracy"] == 1
+            await call(session, "use_version", name="colors", version=saved["version"])
             folder = root / saved["folder"]
             assert not (folder / "model.safetensors").exists()
             assert (folder / "adapter_model.safetensors").is_file()
@@ -226,13 +229,44 @@ def test_real_vision_gate_reload_new_data_and_base_binding(tmp_path, monkeypatch
                 ]
             evidence = await call(session, "assess_saved", **opts)
             assert evidence["seen"] == 1 and evidence["tested"] == 2
+            assert evidence["comparison"]["fresh"]["before"]["accuracy"] == 1
         return folder
 
     folder = asyncio.run(exercise())
+    # Rename a seen image and continue on genuinely distinct pixel identities.
+    new_table = "image,label\nrenamed.png,blue\n"
+    for label in ("blue", "red"):
+        for n in range(10):
+            name = f"later-{label}{n}.png"
+            im = Image.new("RGB", (16, 16), label)
+            im.putpixel((n, 3), (0, 5, 0))
+            im.save(root / name)
+            new_table += f"{name},{label}\n"
+    ws.save("later.csv", (new_table + "missing.png,\n").encode())
+    with pytest.raises(KnackError, match="image paths"):
+        tuning.fine_tune(
+            ws, "colors", "later.csv", text_column="image", review_scope="not-an-image"
+        )
+    child = tuning.fine_tune(ws, "colors", "later.csv", text_column="image")
+    assert child["activation"] == "candidate" and child["reference"] == "parent"
+    assert child["data_counts"]["seen"] == 1 and child["excluded_unlabeled"] == 1
+    assert child["parent_version"] == folder.name
+    assert workflow.list_models(ws)["models"][0]["version"] == folder.name
+    assert (
+        ws.load(child["folder"] + "/adapter_model.safetensors")
+        != (folder / "adapter_model.safetensors").read_bytes()
+    )
+    assert (
+        workflow.run_saved(ws, "colors", "fresh.csv", child["version"], "image")["needs_review"]
+        == 0
+    )
     config = base / "config.json"
     config.write_bytes(config.read_bytes() + b" ")
     with pytest.raises(KnackError, match="base changed"):
         workflow.run_saved(ws, "colors", "fresh.csv", text_column="image")
+    with pytest.raises(KnackError, match="base changed"):
+        workflow.use_version(ws, "colors", folder.name)
+    assert len(ws.children(".knack/selections/colors")) == 1
     (folder / "adapter_config.json").write_text("{}")
     with pytest.raises(KnackError, match="model has changed"):
         workflow.run_saved(ws, "colors", "fresh.csv", text_column="image")

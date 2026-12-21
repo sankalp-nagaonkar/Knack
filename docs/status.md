@@ -1,47 +1,65 @@
-# Handoff: Knack 0.2.0 private preview
+# Knack 0.3.0: what we tested
 
-[Mission](mission.md) · [Interfaces](contributing.md) · [Release checks](release.md) · [Privacy](../SECURITY.md)
+[Try the demo](demo.md) · [Find data](datasets.md) · [Compare models](benchmark.md) · [Release checks](release.md) · [Privacy](../SECURITY.md) · [Contributor handoff](contributing.md)
 
-## What to try
+The default is still a compact text classifier. It needs neither a pretrained checkpoint nor a GPU. Start with the [browser sample](setup.md#browser-sample) to see what you can keep. Training, comparison and rollback need a local installation or a connected assistant.
 
-- Open **Try-Knack.html**. The prebuilt public sorter needs only a browser. To train, use the [Mac demo, terminal or local assistant](setup.md) with a dedicated folder. A passing compact model exports its own standalone **Sort.html**, plus JSON weights and a standard-library Python runner.
-- For a new decision, use approved local examples, a named lesson or a [private review sheet](review.md). Keep the same review scope and column selection for that decision. Training never automatically picks up corrections from another review. Older unscoped sheets must be recreated.
-- Check the saved version against [fresh labels](assessment.md), without refitting. Version 0.1 compact models still run but lack the required index. If the quality goal fails, inspect the reason in the report; there is no new model.
-- [Optional CPU engines](recipes.md) add fixed-choice text training, general text suggestions from an operator-provided base, and image LoRA. Only text models using the compact recipes export standalone HTML. [Hugging Face skill search](hf-skills.md) is offline. Downloads are explicit separate actions, not assistant tools.
+## The card demo
 
-## Evidence, not promises
+We used [443 BANKING77 messages](samples.md) about **card delivery, PIN changes and refund requests**. The model learned from 269, Knack compared candidates on 87, then checked the winner on another 87. The compact winner got 86 of 87 right. It labeled a refund request as a PIN question and sent it for review. The 12-message practice inbox is unscored.
 
-Local Apple Silicon macOS checks for this version:
+The publisher's separate test file had 120 messages for those categories. One matched the fitting data. On the 119 remaining messages, correctness below counts **all** guesses, including those sent for review.
 
-| Environment | Result |
-| --- | --- |
-| Minimal Python 3.12 and 3.13 | 186 passed, 14 optional skips on each |
-| Python 3.12 plus TuiML | 188 passed, 12 optional skips |
-| Python 3.12 plus TuiML, System 1 and vision | 200 passed, including real CPU training, restart and change-detection checks |
-
-The pytest runs used OS network denial after dependency setup. Browser automation separately used Chrome 159 in an offline context, with no unexpected page requests: keyboard sorting, 320px layout, review edits, resume, UTF-8 and invalid inputs, CSV quoting and formula escaping, and automated axe checks. This is neither a complete accessibility audit nor a human usability study.
-
-**Public text comparison.** Both the compact winner and the supervised Laya classifier got 86 of 87 internal holdout examples correct. On the [separate official test file](samples.md#one-more-check-outside-the-app), one of 120 examples matched the fitting data. Neither model was retrained on the test file.
-
-| Frozen model | Model files¹ | Correct out of 119 | Sent for review | Wrong without review |
+| Model trained on the same split | Model bytes¹ | Correct | Sent for review | Wrong without review |
 | --- | ---: | ---: | ---: | ---: |
-| Built-in word presence | 10,977 bytes | 118 | 3 | 0 of 116 |
-| Supervised Laya from scratch | 109,790 bytes | 118 | 2 | 1 of 117 |
+| Built-in word presence | 10,977 | 118/119 | 3 | 0/116 |
+| Supervised Laya from scratch | 109,790 | 118/119 | 2 | 1/117 |
 
-¹ Compact JSON or the five checkpoint files, not runtimes, reports or delivery files. These are three categories only. The sample does not measure all of BANKING77, a user's data or the pretrained models. Keep the compact model as the default.
+¹ Compact JSON or five Laya checkpoint files, excluding configuration specific to Knack, runtimes and delivery files. We [rechecked the compact model from the Mac archive](samples.md#one-more-check-outside-the-app). Its macro F1 was 0.992. The publisher test is a check, not a way to choose a new candidate.
 
-**Optional engines.** The tests use a miniature Laya checkpoint for frozen decisions and an Idefics3 model with synthetic color images for vision. They exercise actual scoring, LoRA updates, failure and success gates, adapter-only export and reload, exact pixel deduplication and changed-base rejection. They do not establish generalization. Public pretrained weights have not been downloaded or benchmarked. The supervised Laya comparison above is separate: it learns from actual labeled text and needs no such weights.
+## Starting without examples
+
+We tried the three [pinned public sources](datasets.md) with real publisher labels. An offline match is a suggestion, not proof that the answers mean what you want. The trials used approved anonymous Hub requests and local training.
+
+| Decision | What happened |
+| --- | --- |
+| Declined transfers, pending transfers or transfer fees | We selected only those three BANKING77 intents. From 453 messages, two duplicates dropped out. The split was 273/89/89. On the internal test: 84/89 right, 8 reviews, 0 errors among 81 automatic decisions. The publisher check excluded one seen message: 114/119 right, macro F1 0.958, 6 reviews, 1 error among 113 automatic decisions. The 13,446-byte candidate stayed inactive. |
+| Ten types of written assistant requests | SNIPS had 328 messages, one duplicate and no separate test file. On the internal test: 54/63 right, macro F1 0.851, **35 reviews**, 1 error among 28 automatic decisions. This didn't test audio. |
+| Sentiment in poetry | With 892 labeled lines, neither compact model reached the 0.80 goal. Best validation macro F1: 0.234. No holdout score or model. The publisher's test file also lacks the mixed category. |
+| Refund eligibility or suitability for children | Neither a refund request nor a poem's sentiment answers those questions. We stopped rather than inventing labels. The current catalog doesn't measure complaint urgency either. |
+
+**The transfer sorter is not an inbox router.** We also checked 2,955 distinct, fresh messages from the other 74 BANKING77 intents. No offered answer was right. The model still assigned **1,006** without asking for review. Use an already filtered queue. Test on both expected and unrelated inputs from your setting. A confidence score does not establish that an input belongs in the queue.
+
+Word matching can miss a fee category even when it appears in the full catalog. Inspect the complete list. Broader Hub search and inspection require approval. Files are downloaded only through a separate local command. Live gated authentication and non-LFS file delivery were not tested.
+
+## Does another training run help?
+
+A separate [continuation trial](recipes.md#update-without-replacing-a-working-model) started with 330 card messages and introduced 113 fresh ones. Four passes produced fewer correct automatic decisions on validation, so Knack rejected the update before holdout. A single pass met the checks and improved the update holdout from 19/21 to 20/21. The candidate stayed inactive.
+
+A [common benchmark](benchmark.md) on the same 119 publisher messages showed why that matters. The parent got 107 right with 4 reviews and 10 errors among 115 automatic decisions. The update got **106** right with **9** reviews and **11** errors among 110 automatic decisions. Keep the compact model. Neither checkpoint in this trial is the full-data Laya comparison above.
+
+- **Optional engines:** tests exercise real CPU training, continuation, changed weights, serialized reload, a frozen comparison for image adapters and rejection of a changed base. The Laya suggestion and SmolVLM tests use miniature fixtures, not published pretrained weights. They do not establish pretrained accuracy.
+- **TuiML:** the optional integration adds a compact classifier. We separately checked upstream benchmarking on Iris. Knack implements its own fresh-example checks, version selection and [bounded experiment plans](experiments.md); it does not expose every upstream workflow.
+- **Separate research, not shipped recipes:** a [Sentence Transformers training example](../scripts/skill_proof/README.md) exercised one of the 18 discoverable Hugging Face skills. In a separate CPU experiment with [pretrained Valen Decision 0.8B](https://huggingface.co/Valen-Team/Valen-Decision-1.5-0.8B/tree/dc9d3924ae3f129264b89ee6ce18ec30c8defb73), the original and the rank-8 LoRA plus decision-head update both got 119/119 card examples right with no reviews. On one example from each other intent, wrong automatic answers rose from 39/74 to 42/74. This small diagnostic isn't the transfer trial above. Prior exposure to public examples during pretraining is unknown. Valen isn't included in Knack.
 
 ## Delivery and client checks
 
-- The Mac ZIP launched from a path with spaces; the isolated wheel, zipapp and standalone Python runner worked offline. Two builds produced identical archives, browser sample and wheel. MCPB 0.4 validated with the 2.1.2 CLI. The unsigned extension's uv command provisioned Python 3.12.16 and packages from empty directories with uv 0.14.0, then passed offline. With uv 0.8.16 a cold Python fetch timed out here, although a preinstalled Python worked.
-- Actual SDK stdio tests cover all 14 tools across the appropriate environments. The packaged default server also replayed 443 original public decisions through nine blank sheets across restarts, reproduced identical weights and sorted another batch. This is scripted replay, not new labeling or an accuracy test.
-- In two fresh Pi conversations, the Knack skill and local MCP tools built the public sorter from a plain-English request, then found and reused the same version, writing a second matching CSV with six of twelve rows flagged. Skill search found `hf-mem`. These were bounded agent trials with public data, not observed first-time users or cross-family verification.
-- Codex CLI 0.179.0 app-server used disposable home/configuration directories with networking denied. It discovered all 14 tools, trained in one process and reused in another. It also discovered the Knack and exported `hf-mem` Markdown. No Codex model turn or third-party skill execution. All 18 exported skills and their resources were checked against the pinned upstream tree.
-- Independent task sessions caught accidental label reuse across reviews, earlier lesson labels in chat summaries, image path issues and unclear first-use instructions. Regression coverage now checks both response channels, scopes and file identity, skipped unlabeled images, and explanations when all examples need review.
+Local Apple Silicon macOS results after setup, with network access denied at the OS level for pytest:
 
-## Limits and next work
+| Environment | Passed | Optional skips |
+| --- | ---: | ---: |
+| Python 3.12 minimal | 440 | 24 |
+| Python 3.13 minimal | 440 | 24 |
+| Python 3.12 plus TuiML | 442 | 22 |
+| Python 3.12 with all extras, including Parquet | 464 | 0 |
 
-Not verified: Claude Desktop installation UI, macOS quarantine after browser download, signing, ChatGPT compatibility, hosted CI, Windows or other operating systems. POSIX no-follow operations are required. No hosted GPU job, screen recording, background upload or external dataset search. The private draft is not a public release.
+- **Builds:** two local builds and a fresh source export produced the same wheel, Mac ZIP, Python zipapp, MCPB and HTML. A clean wheel install and Python 3.13 zipapp reused the same model. The launcher worked in a path with spaces. We ran the documented experiment plan, then forced a review limit failure and confirmed the default didn't change.
+- **Browser:** Chrome 159 in an offline context passed keyboard sorting, review edits, resume, CSV safety, reload, narrow layout and automated axe checks, with no unexpected page requests. This isn't a complete accessibility audit.
+- **Extension:** the MCPB 0.4 manifest passed CLI validation. The packaged command provisioned Python 3.12.16 and dependencies with uv 0.14.0 in empty directories, then restarted offline. SDK tests covered disclosure of public categories without private aliases, the server's offline override, default preservation and replay of 443 public labels through nine sheets. Replay reproduced the weights; it isn't human labeling.
+- **Clients:** Codex CLI 0.179.0 discovered all 20 tools and Knack and hf-mem skill metadata in disposable homes. Two app-server processes trained and reused one model without a provider turn. Startup preconnections were blocked. Isolated Pi sessions exercised discovery, label mismatches, training and reuse. These were agent trials, not human usability studies or verification of other clients.
 
-Next: with separate approval, verify the pinned pretrained bases on suitable licensed examples and measure setup, memory, latency, errors and review burden. Observe a consenting first-time user on a second Mac with non-sensitive data and normal OS protections. Check both cold setup and later use without a chat. Don't record their screen or change their settings for them.
+## Limits and next checks
+
+Claude Desktop GUI installation, Gatekeeper after a browser download, signing, ChatGPT compatibility, live Codex model conversations, hosted CI and other operating systems remain unverified. The workspace requires POSIX no-follow support. No hosted GPU provider, screen recording or automatic deployment is included.
+
+Next: test the setup with a consenting first-time user on a second Mac under normal protections. Check both cold installation and offline reuse. Don't record their screen or change their settings. For broader routing, collect representative examples outside the supported categories and measure automatic mistakes before expanding the scope.

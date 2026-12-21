@@ -2,9 +2,9 @@
   "manifest_version": "0.4",
   "name": "knack",
   "display_name": "Knack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Teach a small, reusable model to sort messages on your Mac.",
-  "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. First setup may download Python and packages. File names, summaries and decisions you share in chat can reach your assistant.",
+  "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. Setup may download Python and packages. File names, summaries and selected public labels can reach your assistant. Review online lookup arguments: the search phrase or dataset ID and revision go to Hugging Face. Dataset downloads require a separate local command.",
   "author": {
     "name": "Knack contributors",
     "url": "https://github.com/sankalp-nagaonkar/Knack"
@@ -43,7 +43,7 @@
   "tools": [
     {
       "name": "try_knack",
-      "description": "Train a sample sorter and try a new inbox."
+      "description": "Try a sample sorter without replacing a saved default."
     },
     {
       "name": "preview",
@@ -74,6 +74,10 @@
       "description": "Find official Hugging Face skills offline."
     },
     {
+      "name": "list_decisions",
+      "description": "Find reusable decision prompt versions."
+    },
+    {
       "name": "decide",
       "description": "Suggest choices with a locally configured Laya model."
     },
@@ -92,6 +96,26 @@
     {
       "name": "list_models",
       "description": "Find a saved model or version."
+    },
+    {
+      "name": "fine_tune",
+      "description": "Update a saved model or adapter and check for regressions."
+    },
+    {
+      "name": "benchmark",
+      "description": "Compare saved versions on the same fresh examples."
+    },
+    {
+      "name": "use_version",
+      "description": "Restore an earlier default without deleting versions."
+    },
+    {
+      "name": "find_datasets",
+      "description": "Match a task to public labels offline or search Hub metadata with approval."
+    },
+    {
+      "name": "inspect_dataset",
+      "description": "Check public dataset metadata at an exact revision with approval."
     },
     {
       "name": "run_saved",

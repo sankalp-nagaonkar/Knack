@@ -100,7 +100,12 @@ class VisionModel:
         task: str,
         labels: list[str],
         adapter: dict[str, bytes] | None = None,
+        *,
+        frozen: bool = False,
     ) -> None:
+        if frozen and adapter is not None:
+            raise KnackError("Use the frozen base or a saved adapter, not both.")
+        self._frozen = frozen
         self._prompt = _prompt(task, labels)
         self._labels = tuple(labels)
         with _guard("Check the local SmolVLM-256M-Instruct checkpoint and vision dependencies."):
@@ -157,7 +162,11 @@ class VisionModel:
                 config.dtype = config.text_config.dtype = vision.dtype = torch.float32
                 backbone = Idefics3ForConditionalGeneration(config)
                 backbone.load_state_dict(weights, strict=True)
-                self._model = get_peft_model(backbone, LoraConfig(**_LORA))
+                self._model = (
+                    backbone.requires_grad_(False)
+                    if frozen
+                    else get_peft_model(backbone, LoraConfig(**_LORA))
+                )
             self._model.eval()
         if adapter is not None:
             self._restore(adapter)
@@ -207,6 +216,8 @@ class VisionModel:
         return output.logits[0, -1, self._answers]
 
     def fit(self, examples: list[tuple[bytes, str]], epochs: int = 1) -> dict:
+        if self._frozen:
+            raise KnackError("The frozen base cannot be trained.")
         with _guard("Could not train the vision adapter. Check the examples and local base."):
             import torch
 
@@ -215,6 +226,7 @@ class VisionModel:
             if any(label not in self._labels for _, label in examples):
                 raise KnackError("Use a listed category for every training image.")
             trainable = [p for p in self._model.parameters() if p.requires_grad]
+            initial = [p.detach().clone() for p in trainable]
             optimizer = torch.optim.AdamW(trainable, lr=_LR)
             rng = random.Random(0)
             order = list(range(len(examples)))
@@ -239,6 +251,8 @@ class VisionModel:
                         total_loss += loss.item()
             finally:
                 self._model.eval()
+            if not any(not torch.equal(p, q) for p, q in zip(trainable, initial, strict=True)):
+                raise KnackError("No vision adapter weights changed. Check the new examples.")
             steps = len(examples) * epochs
             return {
                 "examples": len(examples),

@@ -95,9 +95,11 @@ def summary(rows: list[tuple[str, str | None]]) -> dict:
 def catalog(ws: Workspace) -> dict:
     sources = ws.discover()
     lessons = [f"lesson:{name}" for name in ws.children(".knack/lessons")]
+    datasets = [f"dataset:{name}" for name in reversed(ws.children(".knack/datasets"))]
+    available = sources + lessons + datasets
     return {
-        "sources": (sources + lessons)[:100],
-        "total": len(sources) + len(lessons),
+        "sources": available[:100],
+        "total": len(available),
         "sample": {
             "history": HISTORY,
             "inbox": INBOX,
@@ -123,10 +125,16 @@ class Data:
     provenance: str
     decision_versions: dict[str, str] = field(default_factory=dict)
     review_scope: str | None = None
+    evaluation_only: bool = False
 
     def preview(self) -> dict:
         result = summary(self.rows)
-        if self.source == INBOX:
+        if self.evaluation_only:
+            result["ready_to_try"] = False
+            advice = (
+                "Reserved for independent assessment or benchmarking. Do not fit on this split."
+            )
+        elif self.source == INBOX:
             advice = "Sort this illustrative inbox with a saved model. It has no ground truth."
         elif result["ready_to_try"]:
             advice = "Check that the labels are real past decisions, then fit and evaluate."
@@ -186,11 +194,12 @@ def resolve(
     review_scope: str | None = None,
 ) -> Data:
     snapshot = None
+    evaluation_only = False
     if review_scope is not None:
         if (
             not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", review_scope)
             or source in (HISTORY, INBOX)
-            or source.startswith("lesson:")
+            or source.startswith(("lesson:", "dataset:"))
         ):
             raise KnackError("Use a short review scope with a local file.")
     if source in (HISTORY, INBOX):
@@ -198,6 +207,12 @@ def resolve(
         provenance = (
             "PolyAI BANKING77, CC BY 4.0 (subset)" if source == HISTORY else "Illustrative inputs"
         )
+    elif source.startswith("dataset:"):
+        if text_column is not None or label_column is not None:
+            raise KnackError("Dataset columns are fixed at import. Omit both column choices.")
+        from .datasets import load_dataset
+
+        rows, snapshot, provenance, evaluation_only = load_dataset(ws, source)
     elif source.startswith("lesson:"):
         rows = _lesson(ws, source.removeprefix("lesson:"))
         provenance = "User-provided examples from chat"
@@ -217,7 +232,7 @@ def resolve(
     ).hexdigest()
     # A plain read is always the original input, never an implicit decision log.
     if review_scope is None:
-        return Data(source, rows, fingerprint, 0, provenance)
+        return Data(source, rows, fingerprint, 0, provenance, evaluation_only=evaluation_only)
     path = f".knack/labels/{fingerprint}"
     versions = {}
     for version in ws.children(path):

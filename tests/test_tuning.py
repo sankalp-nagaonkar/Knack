@@ -175,7 +175,10 @@ def test_history_rollback_grandchild_and_cumulative_assessment(
     card = json.loads(ws.load(child["report"]))
     assert card["operation"] == "fine_tune" and card["parent_version"] == parent_version
     assert card["parent_files_sha256"] == json.loads(original[original_receipt])["files"]
-    assert workflow.list_models(ws)["models"][0]["version"] == child_version
+    assert child["activation"] == "candidate"
+    assert workflow.list_models(ws)["models"][0]["version"] == parent_version
+    workflow.use_version(ws, _NAME, child_version)
+    assert workflow.list_models(Workspace(root))["models"][0]["version"] == child_version
     batch = _save(ws, "batch.csv", _rows("batch", 1))
     all_before = _tree(root)
     assert workflow.use_version(ws, _NAME, parent_version)["status"] == "selected"
@@ -193,6 +196,8 @@ def test_history_rollback_grandchild_and_cumulative_assessment(
     assert grandchild["status"] == "saved", grandchild
     grandchild_version = grandchild["version"]
     assert ws.load(f"{grandchild['folder']}/{_WEIGHTS}") == b"original updated updated"
+    assert workflow.list_models(ws)["models"][0]["version"] == parent_version
+    workflow.use_version(ws, _NAME, grandchild_version)
     history = workflow.list_models(ws, _NAME)["models"]
     assert [(m["version"], m["parent_version"], m["active"]) for m in history] == [
         (grandchild_version, child_version, True),
@@ -216,7 +221,7 @@ def test_history_rollback_grandchild_and_cumulative_assessment(
     workflow.use_version(ws, _NAME, parent_version)
     sibling = tuning.fine_tune(ws, _NAME, update_name, check_source=check_name)
     assert sibling["status"] == "saved" and sibling["parent_version"] == parent_version
-    assert workflow.list_models(ws)["models"][0]["version"] == sibling["version"]
+    assert workflow.list_models(ws)["models"][0]["version"] == parent_version
     assert _tree(root / parent["folder"]) == parent_files
     assert {name: ws.load(name) for name in original} == original
 
@@ -245,7 +250,7 @@ def test_changed_index_blocks_selection_and_tuning(
         with pytest.raises(KnackError, match="assessment index changed"):
             action()
     assert not ws.children(f".knack/selections/{_NAME}")
-    assert workflow.list_models(ws)["models"][0]["version"] == child["version"]
+    assert workflow.list_models(ws)["models"][0]["version"] == parent["version"]
 
 
 @pytest.mark.parametrize(
@@ -308,6 +313,7 @@ def test_real_cpu_continue_and_reload(tmp_path: Path) -> None:
     assert result["test"]["macro_f1"] == 1.0 and result["test"]["auto_errors"] == 0
     assert ws.load(f"{result['folder']}/{_WEIGHTS}") != ws.load(f"{parent['folder']}/{_WEIGHTS}")
     batch = _save(ws, "batch.csv", _rows("fresh", 1))
+    workflow.use_version(ws, _NAME, result["version"])
     reloaded = workflow.run_saved(Workspace(tmp_path), _NAME, batch)
     assert reloaded["version"] == result["version"]
     assert reloaded["sorted"] == dict.fromkeys(_LABELS, 1)

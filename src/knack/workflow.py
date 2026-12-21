@@ -59,17 +59,20 @@ def _lookup(ws: Workspace, key: str, version: str | None) -> tuple[str, dict]:
 
 
 def _active(ws: Workspace, key: str, versions: list[str]) -> str:
-    latest = max(versions)
-    # An explicit selection remains in effect until another selection or a new fit.
+    # An update is staged. Only a new from-scratch fit or explicit selection sets a default.
     folder = f".knack/selections/{slug(key)}"
     event = max(ws.children(folder), default="")
-    if event > latest:
-        selection = read_record(ws, f"{folder}/{check_version(event)}/choice.json")
-        version = selection.get("version")
-        if version not in versions:
-            raise KnackError("The selected version is missing. Restore it or choose another.")
-        return version
-    return latest
+    for version in sorted(versions, reverse=True):
+        if version < event:
+            break
+        _, receipt = _lookup(ws, key, version)
+        if not receipt.get("parent_version"):
+            return version
+    if event:
+        selected = read_record(ws, f"{folder}/{check_version(event)}/choice.json").get("version")
+        if selected in versions:
+            return selected
+    raise KnackError("No active version. Restore the original or select a saved version.")
 
 
 def use_version(ws: Workspace, name: str, version: str) -> dict:
@@ -143,7 +146,7 @@ def _failure(report: dict) -> str:
 
 def _data(ws, recipe, source, text_column, label_column=None, review_scope=None):
     if recipe == "vision" and (
-        source in (HISTORY, INBOX) or source.startswith("lesson:") or review_scope
+        source in (HISTORY, INBOX) or source.startswith(("lesson:", "dataset:")) or review_scope
     ):
         raise KnackError("Use an approved local file of image paths, not a lesson or text review.")
     return resolve(ws, source, text_column, label_column, review_scope=review_scope)
@@ -172,6 +175,8 @@ def fit_and_evaluate(
     if backend != "vision" and epochs != 1:
         raise KnackError("Only vision accepts custom epochs.")
     data = _data(ws, backend, source, text_column, label_column, review_scope)
+    if data.evaluation_only:
+        raise KnackError("Use a training split. Keep this dataset for assessment or benchmarking.")
     # For images, path spelling does not tell us whether two inputs are different.
     batch = advanced.inputs(ws, backend, data.rows, labeled_only=True)
     data.rows = batch.rows
@@ -298,14 +303,20 @@ def _publish(ws, card, result, artifacts, config, index):
     if recipe == "text":
         receipt["sha256"] = hashes["model.json"]
     ws.save(f"{REGISTRY}/{key}/{version}/receipt.json", encode(receipt))
+    staged = bool(card.get("parent_version"))
     return {
         "status": "saved",
+        "activation": "candidate" if staged else "active",
         **result,
         "version": version,
         "folder": folder,
         "model_bytes": weights_bytes,
         "report": f"{folder}/report.json",
-        "next": "Use this saved model on a different file. Check flagged rows yourself.",
+        "next": (
+            "The active version has not changed. Benchmark both versions on fresh data before selecting one."
+            if staged
+            else "Use this saved model on a different file. Check flagged rows yourself."
+        ),
     }
 
 

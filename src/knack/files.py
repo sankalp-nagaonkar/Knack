@@ -218,26 +218,8 @@ class Workspace:
             raise KnackError("Choose a visible CSV, TSV, JSONL or TXT input outside Knack outputs.")
         if suffix == ".txt" and (text_column is not None or label_column is not None):
             raise KnackError("TXT inputs have one message per line, without columns.")
-        try:
-            raw = self._read_bytes(parts, _INPUT_BYTES)
-            data = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            raise KnackError("Save the input as UTF-8 and try again.") from None
-        with io.StringIO(data, newline="") as lines:
-            if suffix in {".csv", ".tsv"}:
-                records = _table(
-                    lines, "," if suffix == ".csv" else "\t", text_column, label_column
-                )
-            elif suffix == ".jsonl":
-                records = _jsonl(lines, text_column, label_column)
-            else:
-                records = ((line.rstrip("\r\n"), None) for line in lines if line.strip())
-            result = []
-            for record in records:
-                if len(result) >= _MAX_ROWS:
-                    raise KnackError("The input has too many rows; split it into smaller files.")
-                result.append(record)
-            return result, hashlib.sha256(raw).hexdigest()
+        raw = self._read_bytes(parts, _INPUT_BYTES)
+        return parse_rows(raw, suffix, text_column, label_column), hashlib.sha256(raw).hexdigest()
 
     def read_image(self, name: str) -> bytes:
         """Read only a visible image selected by an approved local manifest."""
@@ -275,6 +257,36 @@ class Workspace:
             raise KnackError(
                 "Could not save the output; check folder access and free space."
             ) from None
+
+
+def parse_rows(
+    raw: bytes,
+    suffix: str,
+    text_column: str | None,
+    label_column: str | None,
+    *,
+    integer_labels: bool = False,
+) -> list[tuple[str, str | None]]:
+    """Share strict row parsing between local files and verified in-memory Hub files."""
+    if len(raw) > _INPUT_BYTES or suffix not in _INPUT_TYPES:
+        raise KnackError("Choose a supported text file up to 16 MiB.")
+    try:
+        data = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise KnackError("Save the input as UTF-8 and try again.") from None
+    with io.StringIO(data, newline="") as lines:
+        if suffix in {".csv", ".tsv"}:
+            records = _table(lines, "," if suffix == ".csv" else "\t", text_column, label_column)
+        elif suffix == ".jsonl":
+            records = _jsonl(lines, text_column, label_column, integer_labels=integer_labels)
+        else:
+            records = ((line.rstrip("\r\n"), None) for line in lines if line.strip())
+        result = []
+        for record in records:
+            if len(result) >= _MAX_ROWS:
+                raise KnackError("The input has too many rows; split it into smaller files.")
+            result.append(record)
+        return result
 
 
 def _column_key(name: str) -> str:
@@ -384,7 +396,11 @@ def _invalid_constant(_: str) -> None:
 
 
 def _jsonl(
-    lines: Iterator[str], text_column: str | None, label_column: str | None
+    lines: Iterator[str],
+    text_column: str | None,
+    label_column: str | None,
+    *,
+    integer_labels: bool = False,
 ) -> Iterator[tuple[str, str | None]]:
     for row, line in enumerate(lines, 1):
         if not line.strip():
@@ -403,7 +419,10 @@ def _jsonl(
         if text_name == label_name:
             raise KnackError("Choose different columns for the message and label.")
         assert text_name is not None
-        yield _record(obj[text_name], obj[label_name] if label_name is not None else None, row)
+        label = obj[label_name] if label_name is not None else None
+        if integer_labels and type(label) is int:
+            label = str(label)
+        yield _record(obj[text_name], label, row)
 
 
 def _safe_cell(value: str) -> str:

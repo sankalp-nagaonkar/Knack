@@ -77,9 +77,15 @@ def fine_tune(
     labels = config["labels"]
     index = workflow._index(ws, key, parent, receipt)
     data = resolve(ws, source, text_column, label_column, review_scope=review_scope)
+    if data.evaluation_only:
+        raise KnackError("Use a training split for updates, not a reserved evaluation dataset.")
     check = None
     if check_source is not None:
-        check = resolve(ws, check_source, text_column, label_column)
+        check = (
+            resolve(ws, check_source)
+            if check_source.startswith("dataset:")
+            else resolve(ws, check_source, text_column, label_column)
+        )
     update, validation, test, counts, combined = _split(ws, labels, index, data, check)
     start = perf_counter()
     candidate, stats = laya_engine.fine_tune(original, labels, update, epochs=epochs)

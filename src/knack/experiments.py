@@ -39,6 +39,11 @@ def _source(source: str, *, local_only: bool, columns: bool) -> None:
         if source.startswith("lesson:"):
             slug(source.removeprefix("lesson:"))
             return
+    if source.startswith("dataset:") and not local_only:
+        check_version(source.removeprefix("dataset:"))
+        if columns:
+            raise KnackError("Omit column choices for a dataset snapshot.")
+        return
     parts = _parts(source)
     suffix = Path(parts[-1]).suffix.lower()
     if any(map(_private, parts)) or suffix not in _INPUT_TYPES:
@@ -105,13 +110,19 @@ def _check_step(step: object, ids: set[str], producers: set[str]) -> None:
         raise KnackError("Do not apply text review scopes to vision.")
     _source(
         source,
-        local_only=op == "benchmark" or backend == "vision" or "review_scope" in step,
+        local_only=(op == "benchmark" and not source.startswith("dataset:"))
+        or backend == "vision"
+        or "review_scope" in step,
         columns=columns,
     )
     if "check_source" in step:
         if step["check_source"] == INBOX:
             raise KnackError("Use labeled check examples, not the sample inbox.")
-        _source(step["check_source"], local_only=False, columns=columns)
+        _source(
+            step["check_source"],
+            local_only=False,
+            columns=columns and not step["check_source"].startswith("dataset:"),
+        )
     if op == "benchmark":
         models = step["models"]
         if not isinstance(models, list) or not 1 <= len(models) <= 5:
@@ -170,6 +181,7 @@ def _summary(result: dict, op: str) -> dict:
             "name",
             "version",
             "parent_version",
+            "activation",
             "recipe",
             "min_f1",
             "split",

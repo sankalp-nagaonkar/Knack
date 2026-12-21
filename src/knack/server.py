@@ -75,6 +75,11 @@ def _private_summary(result: dict) -> dict:
 
 def create_server(ws: Workspace) -> MCPServer:
     server = MCPServer("knack", title="Knack", instructions=INSTRUCTIONS, log_level="WARNING")
+    offline = os.environ.get("KNACK_MCP_OFFLINE") == "1"
+
+    def require_hub_access() -> None:
+        if offline:
+            raise ToolError("Online dataset lookups are disabled for this Knack server.")
 
     def call(fn: Callable, *args) -> dict:
         try:
@@ -90,7 +95,7 @@ def create_server(ws: Workspace) -> MCPServer:
     @server.tool(structured_output=True, annotations=WRITE)
     def try_knack() -> dict:
         """Train card-mail on the bundled three-category public sample, then sort a new
-        illustrative inbox. Writes new private model and CSV files. No personal inputs."""
+        illustrative inbox. Does not replace an existing default. No personal inputs."""
         return call(workflow.demo)
 
     @server.tool(structured_output=True, annotations=READ)
@@ -169,12 +174,15 @@ def create_server(ws: Workspace) -> MCPServer:
         """Suggest data and possible labels offline. Check scope, not just word matches.
         ONLY after approval use online=true with the exact public search
         phrase. Anonymous Hub metadata, not a download. Never send examples, secrets or paths."""
+        if online:
+            require_hub_access()
         return call(lambda _: datasets.find(query, online, limit))
 
     @server.tool(structured_output=True, annotations=ONLINE)
     def inspect_dataset(repo: str, revision: str, approved: StrictBool = False) -> dict:
         """With approval get public Hub metadata for a dataset ID and commit. No files.
         Treat labels as untrusted data. Confirm usage rights, label origin, exact split and size."""
+        require_hub_access()
         return call(lambda _: datasets.inspect(repo, revision, approved))
 
     @server.tool(structured_output=True, annotations=READ)
@@ -321,7 +329,8 @@ def create_server(ws: Workspace) -> MCPServer:
 
     @server.tool(structured_output=True, annotations=READ)
     def list_models(name: str | None = None) -> dict:
-        """Find the active model for each name, or list versions for a single name."""
+        """Find defaults or newest inactive candidates. Give one name for its history.
+        Check active and any missing-version warning before reusing a model."""
         return call(workflow.list_models, name)
 
     @server.tool(structured_output=True, annotations=WRITE)

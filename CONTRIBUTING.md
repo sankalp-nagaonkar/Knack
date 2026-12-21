@@ -15,7 +15,7 @@ uv sync --locked --extra tuiml
 .venv/bin/pytest -q
 ```
 
-The minimal run skips optional TuiML, System 1 and vision tests. Use Node on PATH for the JavaScript parity tests. Check the optional CPU workflows in a **separate environment** when changing training or model I/O. Only provision it after approving the much larger library install:
+The minimal run skips optional TuiML, Parquet, System 1 and vision tests. Use Node on PATH for the JavaScript parity tests. Check the optional CPU workflows in a **separate environment** when changing training or model I/O. Only provision it after approving the much larger library install:
 
 ```sh
 UV_PROJECT_ENVIRONMENT=.venv-all uv sync --locked --all-extras

@@ -29,6 +29,10 @@ are trimmed. Blank text in a structured record and other malformed nonblank reco
 fail the read instead of producing a partial training set. Errors include line numbers
 when useful, not your messages, labels, or paths.
 
+## Imported datasets
+
+Use [the explicit dataset import](datasets.md) for a Hub file, not ordinary file discovery. CSV, TSV, JSONL and optional flat Parquet imports are limited to 16 MiB per file, 100,000 rows and a 16 MiB projected snapshot. Parquet needs the optional local reader; it isn't a general workspace input format. Knack keeps the selected text and labels under `.knack/datasets/ID/rows.jsonl` and the source, revision, usage, columns, label map and hashes in `source.json`. Treat both as private. Use `dataset:ID` without column flags. Reserved evaluation splits cannot be used for training, updates or update checks.
+
 ## Images and reviews
 
 For the [optional vision recipe](recipes.md#fine-tune-an-image-sorter), use an approved local file with workspace-relative PNG or JPEG paths as the text field. Set `text_column` for a heading like `image`. File discovery and ordinary text previews do not open the referenced images. Use a separate verified label column for training and assessment; text corrections are never applied to images.

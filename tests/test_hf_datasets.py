@@ -75,6 +75,23 @@ def metadata(*files, **fields):
     return Response({**IDENTITY, "siblings": files, **fields})
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"cardData": {"license": ["mit", "special terms"]}},
+        {"cardData": {"license": ["mit"] * 32 + ["apache-2.0"]}},
+        {"license": "mit", "cardData": {"license": "apache-2.0"}},
+        {"license": "mit", "tags": ["other"] * 128 + ["license:custom terms"]},
+        {"tags": ["license:mit"], "cardData": {"license": {"id": "mit"}}},
+    ],
+)
+def test_ambiguous_license_never_looks_like_one_approved_license(network, fields):
+    responses, _ = network
+    responses.extend([Response([{**IDENTITY, **fields}]), metadata(**fields)])
+    assert hub.search("topics")[0]["license"] is None
+    assert hub.inspect_dataset(REPO, SHA)["license"] is None
+
+
 def test_public_search_encodes_phrase_and_filters_metadata(network):
     responses, calls = network
     item = {

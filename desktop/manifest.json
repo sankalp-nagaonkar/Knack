@@ -4,7 +4,7 @@
   "display_name": "Knack",
   "version": "0.3.0",
   "description": "Teach a small, reusable model to sort messages on your Mac.",
-  "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. First setup may download Python and packages. File names, summaries and decisions you share in chat can reach your assistant.",
+  "long_description": "Ask to try Knack with public examples, or choose a folder of past decisions. Knack compares small models on your computer, shows how often they get things wrong and saves a portable model if it qualifies. No Knack account. Setup may download Python and packages. File names, summaries and selected public labels can reach your assistant. Review online lookup arguments: the search phrase or dataset ID and revision go to Hugging Face. Dataset downloads require a separate local command.",
   "author": {
     "name": "Knack contributors",
     "url": "https://github.com/sankalp-nagaonkar/Knack"
@@ -43,7 +43,7 @@
   "tools": [
     {
       "name": "try_knack",
-      "description": "Train a sample sorter and try a new inbox."
+      "description": "Try a sample sorter without replacing a saved default."
     },
     {
       "name": "preview",

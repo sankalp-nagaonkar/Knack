@@ -202,6 +202,32 @@ def test_stdio_train_stop_restart_sort(tmp_path):
     asyncio.run(exercise())
 
 
+def test_demo_preserves_selected_default_across_restart_and_offline_policy(tmp_path):
+    async def exercise():
+        async with connect(tmp_path) as first:
+            demo = await call(first, "try_knack")
+            original = demo["training"]["version"]
+            await call(first, "use_version", name="card-mail", version=original)
+        async with connect(tmp_path, {"KNACK_MCP_OFFLINE": "1"}) as client:
+            local = await call(client, "find_datasets", query="banking77")
+            assert local["public_datasets"] and not local["online"]
+            for tool, args in [
+                ("find_datasets", {"query": "banking77", "online": True}),
+                ("inspect_dataset", {"repo": "owner/repo", "revision": "a" * 40, "approved": True}),
+            ]:
+                result = await client.call_tool(tool, args)
+                assert result.is_error and "lookups are disabled" in result.model_dump_json()
+            trial = await call(client, "try_knack")
+            assert trial["training"]["activation"] == "candidate"
+            assert trial["batch"]["version"] == trial["training"]["version"] != original
+            models = await call(client, "list_models")
+            assert models["models"][0]["version"] == original
+            batch = await call(client, "run_saved", name="card-mail", source="demo:inbox")
+            assert batch["version"] == original
+
+    asyncio.run(exercise())
+
+
 def test_blank_sheet_replay_through_restarts(tmp_path):
     """Replay original public judgments, not predictions or a simulated accuracy study."""
     history = sample(HISTORY)

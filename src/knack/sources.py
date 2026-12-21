@@ -126,6 +126,7 @@ class Data:
     decision_versions: dict[str, str] = field(default_factory=dict)
     review_scope: str | None = None
     evaluation_only: bool = False
+    public_dataset: dict | None = None
 
     def preview(self) -> dict:
         result = summary(self.rows)
@@ -147,6 +148,7 @@ class Data:
         return {
             "source": self.source,
             "provenance": self.provenance,
+            **({"public_dataset": self.public_dataset} if self.public_dataset else {}),
             "human_reviewed": self.confirmed,
             **({"review_scope": self.review_scope} if self.review_scope else {}),
             **result,
@@ -195,6 +197,7 @@ def resolve(
 ) -> Data:
     snapshot = None
     evaluation_only = False
+    public_dataset = None
     if review_scope is not None:
         if (
             not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", review_scope)
@@ -212,7 +215,7 @@ def resolve(
             raise KnackError("Dataset columns are fixed at import. Omit both column choices.")
         from .datasets import load_dataset
 
-        rows, snapshot, provenance, evaluation_only = load_dataset(ws, source)
+        rows, snapshot, provenance, evaluation_only, public_dataset = load_dataset(ws, source)
     elif source.startswith("lesson:"):
         rows = _lesson(ws, source.removeprefix("lesson:"))
         provenance = "User-provided examples from chat"
@@ -232,7 +235,15 @@ def resolve(
     ).hexdigest()
     # A plain read is always the original input, never an implicit decision log.
     if review_scope is None:
-        return Data(source, rows, fingerprint, 0, provenance, evaluation_only=evaluation_only)
+        return Data(
+            source,
+            rows,
+            fingerprint,
+            0,
+            provenance,
+            evaluation_only=evaluation_only,
+            public_dataset=public_dataset,
+        )
     path = f".knack/labels/{fingerprint}"
     versions = {}
     for version in ws.children(path):

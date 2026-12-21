@@ -174,6 +174,26 @@ def _parser() -> argparse.ArgumentParser:
         help="keep and rename one original category; repeat for each",
     )
     download.add_argument("--approve-download", action="store_true", dest="approved")
+    public = sub.add_parser(
+        "train-public", help="import approved public labels and test a compact candidate locally"
+    )
+    public.add_argument("name", help="short model name")
+    public.add_argument("dataset", help="pinned public dataset key from knack datasets")
+    public.add_argument(
+        "--license", dest="license_id", required=True, help="confirm the listed license"
+    )
+    selection = public.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--labels", nargs="+", help="keep just these exact original class names")
+    selection.add_argument(
+        "--all-labels", action="store_true", help="use the complete list of classes"
+    )
+    public.add_argument("--min-f1", type=float, default=0.8)
+    public.add_argument(
+        "--with-test",
+        action="store_true",
+        help="also download and check the pinned independent split if the internal test passes",
+    )
+    public.add_argument("--approve-download", action="store_true", dest="approved")
     sub.add_parser("decisions", help="list saved frozen prompt versions").add_argument(
         "name", nargs="?"
     )
@@ -199,6 +219,38 @@ def _print_demo(result: dict, root: Path) -> None:
     print(f"  Model:   {root / model['folder']}")
     print(f"  Open in a browser: {root / model['browser']}\n")
     print(result["note"])
+
+
+def _print_public(result: dict, root: Path) -> None:
+    fit = result["training"]
+    data = result["import"]
+    print(f"{result['dataset']} ({result['license']}) · {data['rows']} rows · {data['source']}")
+    if fit["status"] != "saved":
+        print("No model saved.", fit.get("reason", ""), fit["next"])
+        if "report" in fit:
+            print("Report:", root / fit["report"])
+        return
+    print(f"Candidate: {fit['name']}@{fit['version']}. No default changed.")
+    for title, count, score in [("Internal test", fit["split"]["test"], fit["test"])] + (
+        [("Independent test", result["assessment"]["tested"], result["assessment"]["test"])]
+        if "assessment" in result
+        else []
+    ):
+        auto = score["auto_sorted"]
+        print(
+            f"{title}: {round(count * score['accuracy'])}/{count} correct, "
+            f"macro F1 {score['macro_f1']:.3f}. Review {count - auto}; "
+            f"{score['auto_errors']} mistakes among {auto} automatic decisions."
+        )
+    if "assessment" in result:
+        print("Independent report:", root / result["assessment"]["report"])
+    if result["independent_check"] == "target_missed":
+        print("Independent check failed. Do not switch to this candidate.")
+    elif "assessment" not in result:
+        print(
+            "No independent score.", result.get("reason", "Check on representative new examples.")
+        )
+    print("Open offline:", root / fit["browser"])
 
 
 def _try_messages(ws: Workspace, trained: dict) -> None:
@@ -302,6 +354,7 @@ def main() -> int:
             "benchmark": benchmark.compare,
             "experiment": experiments.run,
             "import-dataset": datasets.import_dataset,
+            "train-public": datasets.train_public,
             "run": workflow.run_saved,
             "decisions": system_one.list_decisions,
             "models": workflow.list_models,
@@ -332,12 +385,16 @@ def main() -> int:
                 f"In this workspace, use run {training['name']} NEW_FILE with a different file. "
                 "Check flagged rows yourself."
             )
-        if not as_json and action == "demo" and "batch" in result:
+        if not as_json and action == "train-public":
+            _print_public(result, root)
+        elif not as_json and action == "demo" and "batch" in result:
             _print_demo(result, root)
             if interactive:
                 _try_messages(ws, result["training"])
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
+        if result.get("independent_check") in ("target_missed", "unavailable"):
+            return 1
         status = training.get("status")
         return 1 if status in ("more_labels_needed", "target_missed", "stopped") else 0
     except KnackError as exc:

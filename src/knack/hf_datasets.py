@@ -310,11 +310,20 @@ def inspect_dataset(repo: str, revision: str, *, token: str | None = None) -> di
     return info
 
 
-def download(repo: str, revision: str, path: str, *, token: str | None = None) -> bytes:
+def download(
+    repo: str,
+    revision: str,
+    path: str,
+    *,
+    token: str | None = None,
+    expected: dict | None = None,
+) -> bytes:
     """Recheck metadata, then fetch and verify one small data file. Never parse it here."""
     if not _path(path):
         raise KnackError("Choose a relative CSV, TSV, JSONL or Parquet dataset file.")
     info = inspect_dataset(repo, revision, token=token)
+    if expected is not None and info != expected:
+        raise KnackError("The dataset metadata changed. Inspect the pinned revision again.")
     if info["gated"] and token is None:
         raise KnackError(_ACCESS)
     file = next((row for row in info["files"] if row["path"] == path), None)

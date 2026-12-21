@@ -1,0 +1,226 @@
+{
+  "banking77": {
+    "id": "PolyAI/banking77",
+    "revision": "1846984189f2bc0ac51c6fc3a600fa9e1714e0c6",
+    "license": "cc-by-4.0",
+    "scope": "English banking support intents, not account decisions, refund eligibility or policy outcomes.",
+    "unsupported": ["eligible", "ineligible", "eligibility", "policy", "policies", "entitled", "qualify", "qualifies", "approve", "approval"],
+    "keywords": [
+      "banking",
+      "bank",
+      "card",
+      "cards",
+      "pin",
+      "refund",
+      "refunds",
+      "transfer",
+      "transfers",
+      "atm",
+      "withdrawal",
+      "banking77"
+    ],
+    "text_column": "text",
+    "label_column": "label",
+    "labels": [
+      "activate_my_card",
+      "age_limit",
+      "apple_pay_or_google_pay",
+      "atm_support",
+      "automatic_top_up",
+      "balance_not_updated_after_bank_transfer",
+      "balance_not_updated_after_cheque_or_cash_deposit",
+      "beneficiary_not_allowed",
+      "cancel_transfer",
+      "card_about_to_expire",
+      "card_acceptance",
+      "card_arrival",
+      "card_delivery_estimate",
+      "card_linking",
+      "card_not_working",
+      "card_payment_fee_charged",
+      "card_payment_not_recognised",
+      "card_payment_wrong_exchange_rate",
+      "card_swallowed",
+      "cash_withdrawal_charge",
+      "cash_withdrawal_not_recognised",
+      "change_pin",
+      "compromised_card",
+      "contactless_not_working",
+      "country_support",
+      "declined_card_payment",
+      "declined_cash_withdrawal",
+      "declined_transfer",
+      "direct_debit_payment_not_recognised",
+      "disposable_card_limits",
+      "edit_personal_details",
+      "exchange_charge",
+      "exchange_rate",
+      "exchange_via_app",
+      "extra_charge_on_statement",
+      "failed_transfer",
+      "fiat_currency_support",
+      "get_disposable_virtual_card",
+      "get_physical_card",
+      "getting_spare_card",
+      "getting_virtual_card",
+      "lost_or_stolen_card",
+      "lost_or_stolen_phone",
+      "order_physical_card",
+      "passcode_forgotten",
+      "pending_card_payment",
+      "pending_cash_withdrawal",
+      "pending_top_up",
+      "pending_transfer",
+      "pin_blocked",
+      "receiving_money",
+      "Refund_not_showing_up",
+      "request_refund",
+      "reverted_card_payment?",
+      "supported_cards_and_currencies",
+      "terminate_account",
+      "top_up_by_bank_transfer_charge",
+      "top_up_by_card_charge",
+      "top_up_by_cash_or_cheque",
+      "top_up_failed",
+      "top_up_limits",
+      "top_up_reverted",
+      "topping_up_by_card",
+      "transaction_charged_twice",
+      "transfer_fee_charged",
+      "transfer_into_account",
+      "transfer_not_received_by_recipient",
+      "transfer_timing",
+      "unable_to_verify_identity",
+      "verify_my_identity",
+      "verify_source_of_funds",
+      "verify_top_up",
+      "virtual_card_not_working",
+      "visa_or_mastercard",
+      "why_verify_identity",
+      "wrong_amount_of_cash_received",
+      "wrong_exchange_rate_for_cash_withdrawal"
+    ],
+    "aliases": {
+      "transfer_fee_charged": [
+        "transfer fee",
+        "fee on a transfer",
+        "transfer fee charged"
+      ],
+      "declined_transfer": [
+        "declined bank transfer"
+      ],
+      "pending_transfer": [
+        "pending bank transfer"
+      ]
+    },
+    "files": {
+      "test": {
+        "path": "data/test-00000-of-00001.parquet",
+        "bytes": 92409,
+        "sha256": "1f40f777c33f0edfa6c530ff84fe2878db6490838c12d22d036f626948905341"
+      },
+      "train": {
+        "path": "data/train-00000-of-00001.parquet",
+        "bytes": 293553,
+        "sha256": "8dc89b87a188509c42cce5a086e8f7c1ff4a225bdd9ae3f23e6cdfa5806e363a"
+      }
+    }
+  },
+  "snips_built_in_intents": {
+    "id": "sonos-nlu-benchmark/snips_built_in_intents",
+    "revision": "7a3f9329f396a746c867f370c7ab210dff9c789b",
+    "license": "cc0-1.0",
+    "scope": "Ten written voice-assistant intents about places, travel and reservations. Not audio. No independent test split.",
+    "unsupported": ["audio", "recording", "recordings", "waveforms"],
+    "keywords": [
+      "snips",
+      "ride",
+      "rides",
+      "directions",
+      "traffic",
+      "weather",
+      "restaurant",
+      "restaurants",
+      "eta",
+      "voice",
+      "navigation"
+    ],
+    "text_column": "text",
+    "label_column": "label",
+    "labels": [
+      "ComparePlaces",
+      "RequestRide",
+      "GetWeather",
+      "SearchPlace",
+      "GetPlaceDetails",
+      "ShareCurrentLocation",
+      "GetTrafficInformation",
+      "BookRestaurant",
+      "GetDirections",
+      "ShareETA"
+    ],
+    "aliases": {
+      "BookRestaurant": [
+        "restaurant booking",
+        "booking a restaurant"
+      ],
+      "GetDirections": [
+        "directions"
+      ],
+      "GetTrafficInformation": [
+        "traffic"
+      ],
+      "RequestRide": [
+        "ride request",
+        "request a ride",
+        "rides"
+      ],
+      "GetWeather": [
+        "weather"
+      ]
+    },
+    "files": {
+      "train": {
+        "path": "data/train-00000-of-00001.parquet",
+        "bytes": 11158,
+        "sha256": "37779fd5d527fb351c4b4d7adbc2596476d38c0239a34d0313dae0c16e618f9b"
+      }
+    }
+  },
+  "poem_sentiment": {
+    "id": "google-research-datasets/poem_sentiment",
+    "revision": "685b95a2787a869b7bae6c4480810f57fe23b48e",
+    "license": "cc-by-4.0",
+    "scope": "Sentiment in English poetry lines, not product reviews. The test split lacks mixed examples.",
+    "unsupported": ["movie", "product", "products"],
+    "keywords": [
+      "poetry",
+      "poem",
+      "poems",
+      "verse",
+      "verses"
+    ],
+    "text_column": "verse_text",
+    "label_column": "label",
+    "labels": [
+      "negative",
+      "positive",
+      "no_impact",
+      "mixed"
+    ],
+    "aliases": {"no_impact": ["neutral"]},
+    "missing_test_labels": ["mixed"],
+    "files": {
+      "test": {
+        "path": "data/test-00000-of-00001.parquet",
+        "bytes": 6161,
+        "sha256": "8d641bfc593a0a35b8af376f76fab573953476eb8affc91d1ae07c16d8479ac0"
+      },
+      "train": {
+        "path": "data/train-00000-of-00001.parquet",
+        "bytes": 35646,
+        "sha256": "0ca6372cf331a5db4de59d7a4de11710315c84866a868e65ae05eb4964465737"
+      }
+    }
+  }
+}

@@ -111,7 +111,7 @@
     },
     {
       "name": "find_datasets",
-      "description": "Find data offline or search public Hub metadata with approval."
+      "description": "Match a task to public labels offline or search Hub metadata with approval."
     },
     {
       "name": "inspect_dataset",

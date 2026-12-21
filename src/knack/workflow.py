@@ -238,6 +238,8 @@ def fit_and_evaluate(
         "min_f1": min_f1,
         "evaluation": report,
     }
+    if data.public_dataset:
+        card["public_dataset"] = data.public_dataset
     if source == HISTORY:
         if report["test"]:
             result["test"]["mistakes"] = report["test"]["mistakes"]
@@ -448,6 +450,7 @@ def assess_saved(
                 "fingerprint": data.fingerprint,
                 "decision_versions": data.decision_versions,
                 "scored_rows_sha256": _sha(encode(rows)),
+                **({"public_dataset": data.public_dataset} if data.public_dataset else {}),
                 "text_column": text_column,
                 "label_column": label_column,
                 "provenance": data.provenance,

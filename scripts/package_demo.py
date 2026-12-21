@@ -23,6 +23,8 @@ ENGINE = (
     "experiments.py",
     "hf_datasets.py",
     "datasets.py",
+    "public_data.py",
+    "public_datasets.json",
     "_parquet.py",
     "hf_models.py",
     "checkpoints.json",

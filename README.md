@@ -8,7 +8,7 @@ Describe a sorting decision in plain English to an assistant you already use. Kn
 
 > “I get the same three kinds of support messages every day: card delivery, PIN changes and refund requests. Can you build me a sorter? Flag anything uncertain so I can check it.”
 
-Knack is open source. No Knack account, GPU or pretrained download is needed for the default sorter. It works with [local MCP clients](docs/setup.md). The focus today is classification: sorting messages, flagging items for review and routing work into known categories.
+Knack is open source. The demo needs no Knack account, GPU or pretrained download. For new text tasks, [start with a configured pretrained model](docs/pretrained.md), or explicitly choose a compact sorter. It works with [local MCP clients](docs/setup.md). The focus today is classification: sorting messages, flagging items for review and routing work into known categories.
 
 ## Try it
 
@@ -28,8 +28,8 @@ Setup can download Python and packages. The demo trains offline on public exampl
 
 1. **Describe the decision.** Which answers are allowed? Which mistakes matter most? When should a person step in?
 2. **Check the examples.** Knack can [suggest public labels offline](docs/datasets.md), check a [file you choose](docs/files.md), or prepare a [private review sheet](docs/review.md). A refund *request* isn't proof someone *qualifies* for a refund. If the labels don't answer your question, use real decisions instead. Online searches need approval; dataset downloads are a separate terminal step.
-3. **See what worked.** Knack compares compact models, then tests one on examples held back from training and selection. If it misses the goal or flags every example, you get a report instead of a new model.
-4. **Keep it.** Open your compact model's `Sort.html` offline, copy `model.json` and `predict.py` together, or run another batch from chat. You can [check fresh decisions](docs/assessment.md), [compare versions](docs/benchmark.md) and [switch back](docs/recipes.md#update-without-replacing-a-working-model).
+3. **Measure first.** Knack checks a frozen model before training. If needed, it tries small LoRA updates on your computer and compares them on validation examples. Only one finalist reaches the held-back test. If it fails, you get a report instead of a new model.
+4. **Keep it.** Try an inactive pretrained candidate by version, with the same base. Explicit compact exports also include a standalone `Sort.html` and Python runner. You can [check fresh decisions](docs/assessment.md), [compare versions](docs/benchmark.md) and [switch back](docs/recipes.md#update-without-replacing-a-working-model).
 
 For example, try this **offline** lookup before approving any data transfer:
 
@@ -49,9 +49,9 @@ On the publisher's separate test file, the same model got **118 of 119** fresh m
 
 | Goal | How |
 | --- | --- |
-| Learn from labeled text | [Compare compact classifiers](docs/learning.md), optionally including TuiML. Start with ten distinct messages per category, preferably many more. |
+| Learn from labeled text | [Choose a local pretrained model](docs/pretrained.md) or [compare compact classifiers](docs/learning.md). Start with ten distinct messages per category, preferably many more. |
 | Get suggestions before training | Use an approved local Laya checkpoint for [fixed-choice suggestions](docs/recipes.md#suggest-choices-without-training). Suggestions never count as confirmed labels. |
-| Improve a saved model | [Train a small supervised Laya model](docs/recipes.md#train-a-fixed-choice-text-model) or [adapt SmolVLM for images](docs/recipes.md#fine-tune-an-image-sorter). Continue from saved weights, compare with the previous version and keep the original. |
+| Improve a saved model | [Continue a saved version](docs/recipes.md#update-without-replacing-a-working-model) with fresh verified labels, compare with the parent and keep the original. |
 | Repeat a comparison | [Run a bounded local experiment](docs/experiments.md) with limits on errors and review work. No arbitrary code or automatic deployment. |
 | Explore a different task | [Search 18 Hugging Face skills](docs/hf-skills.md) offline. Export only what you want to inspect and use manually. |
 

@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 
-def score(base: Path, task: str, criteria: dict[str, str], messages: list[str]) -> list[dict]:
+def load_agent(base: Path):
     from laya import Agent
 
     with tempfile.TemporaryDirectory() as scratch:
@@ -23,17 +23,21 @@ def score(base: Path, task: str, criteria: dict[str, str], messages: list[str]) 
             (folder / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(base / name, folder / name)
         (folder / "model.safetensors").symlink_to(base / "model.safetensors")
-        agent = Agent(str(folder), device="cpu", backend="eager")
-        question = {"category": {"type": "choice", "instructions": task, "criteria": criteria}}
-        responses = agent.predict_batch(messages, question, batch_size=4, sort_by_length=True)
-        return [
-            {
-                "probabilities": response["answers"]["category"]["probabilities"],
-                "truncated": response["usage"]["truncated"],
-                "collapsed": bool(response["usage"].get("options")),
-            }
-            for response in responses
-        ]
+        return Agent(str(folder), device="cpu", backend="eager")
+
+
+def score(base: Path, task: str, criteria: dict[str, str], messages: list[str]) -> list[dict]:
+    agent = load_agent(base)
+    question = {"category": {"type": "choice", "instructions": task, "criteria": criteria}}
+    responses = agent.predict_batch(messages, question, batch_size=4, sort_by_length=True)
+    return [
+        {
+            "probabilities": response["answers"]["category"]["probabilities"],
+            "truncated": response["usage"]["truncated"],
+            "collapsed": bool(response["usage"].get("options")),
+        }
+        for response in responses
+    ]
 
 
 if __name__ == "__main__":

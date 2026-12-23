@@ -104,7 +104,7 @@ def _check_step(step: object, ids: set[str], producers: set[str]) -> None:
             raise KnackError(f"Use a whole number from 1 to {limit} for {key}.")
 
     columns = bool(step.keys() & {"text_column", "label_column"})
-    backend = step.get("backend", "builtin")
+    backend = step.get("backend", recipes.DEFAULT)
     if op == "train":
         slug(step["name"])
         if len(step["task"]) > 500:
@@ -189,6 +189,7 @@ def _summary(result: dict, op: str) -> dict:
             "name",
             "version",
             "parent_version",
+            "search",
             "activation",
             "recipe",
             "min_f1",
@@ -258,7 +259,7 @@ def _execute(ws: Workspace, step: dict, versions: dict[str, str], entry: dict) -
         else:
             args["name"], args["version"] = pins[0].split("@")
     if op == "train":
-        args.setdefault("backend", "builtin")
+        args.setdefault("backend", recipes.DEFAULT)
         args["stage_only"] = True
     if op in {"benchmark", "assess", "evaluate_prompt"}:
         for key in _LIMITS:

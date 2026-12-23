@@ -54,6 +54,7 @@ def test_deterministic_bundle_matches_live_tools_and_excludes_user_content(tmp_p
             "src/knack/web/sort.html",
             "src/knack/vision_engine.py",
             "src/knack/laya_engine.py",
+            "src/knack/laya_lora.py",
             "src/knack/hf_skills.py",
             "src/knack/tuning.py",
             "src/knack/recipes.py",

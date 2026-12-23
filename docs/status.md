@@ -2,7 +2,15 @@
 
 [Try the demo](demo.md) · [Find data](datasets.md) · [Compare models](benchmark.md) · [Release checks](release.md) · [Privacy](../SECURITY.md) · [Contributor handoff](contributing.md)
 
-The default is still a compact text classifier. It needs neither a pretrained checkpoint nor a GPU. Start with the [browser sample](setup.md#browser-sample) to see what you can keep. Training, comparison and rollback need a local installation or a connected assistant.
+## Pretrained-first work since 0.3.0
+
+New text fits [start with a suitable configured pretrained base](pretrained.md). The [browser sample](setup.md#browser-sample) and local demo remain compact. The card and public-source numbers below describe the **earlier compact trials**, not the new default.
+
+The new local checks cover frozen-only versions, selecting between bases, bounded LoRA search, private evidence, rejected trials, serialized reloads, continuation and changed bases. Tiny random ModernBERT and Idefics3 fixtures exercise real optimizer steps, not model quality. Separately, a four-message smoke check on the pinned public Laya base exercised MPS optimization of 514,048 adapter parameters and CPU reload. See the [separate synthetic routing experiment](pretrained.md#why-lora-first-one-development-trial-not-a-universal-ranking) for why review errors are part of the gate. No published SmolVLM text quality measurement or CUDA hardware verification.
+
+Branch verification on Apple Silicon, Python 3.12, network denied during pytest: 447 passed / 28 optional skips minimal, 449 / 26 with TuiML, 475 / 0 with all extras. The two new text adapter fixture tests also passed with CPU forced. Ruff, repeat builds of all five artifacts, manifest validation, the offline Chrome check and four packaged MCP tests on first launch and offline restart passed. The packaged first launch used an empty dependency cache, not a clean Mac. These checks do not verify client installation, signing or other platforms.
+
+## Earlier trials and release checks
 
 ## The card demo
 

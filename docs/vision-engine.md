@@ -1,5 +1,7 @@
 # Local image classification recipe
 
+For text without image access, use the separate [`smolvlm-text` recipe](pretrained.md). The workflow selects a local training device; direct `VisionModel.fit` defaults to CPU.
+
 Use this engine when each image has **one answer from a fixed list**. For example, ask “Which part is shown?” and offer two to eight part names. It does not write captions or generate new categories. The score is the winning option’s share of the probability **among those choices**, not a calibrated estimate of accuracy. Even an unrelated picture gets a choice.
 
 For the CLI or an assistant use [the vision recipe](recipes.md#fine-tune-an-image-sorter). The following lower-level interface assumes you manage validation and storage yourself.
@@ -29,6 +31,6 @@ reopened = VisionModel(base_dir, question, options, adapter)
 
 ## What gets trained
 
-On CPU, the recipe freezes the float32 base and adds rank-4 LoRA weights to the text attention query and value projections (scale parameter 8). It maps ordered labels to A–H in the prompt and scores one next-token logit per available letter. Cross-entropy uses only those logits and the correct letter; the prompt and image are never prediction targets. AdamW takes one step per image at learning rate 0.0002, clipping the gradient norm to 1. Each call uses a fresh optimizer and seeded shuffle for 1–10 epochs.
+The recipe freezes the float32 base and adds rank-4 LoRA weights to the text attention query and value projections (scale parameter 8). It maps ordered labels to A–H in the prompt and scores one next-token logit per available letter. Cross-entropy uses only those logits and the correct letter; the prompt and image are never prediction targets. AdamW takes one step per image at learning rate 0.0002, clipping the gradient norm to 1. Each call uses a fresh optimizer and seeded shuffle for 1–10 epochs.
 
 Evidence contains `examples`, `epochs`, `steps`, `mean_loss`, `trainable_parameters`, `total_parameters`, `rank` and `learning_rate`. These describe optimization, **not** performance on new data. The optional-dependency tests in `tests/test_vision_engine.py` create a small random checkpoint with a synthetic tokenizer and images. They check real parameter changes, a frozen backbone and reload parity without downloading pretrained weights. They cannot establish pretrained model quality.

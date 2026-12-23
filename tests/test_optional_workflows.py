@@ -54,9 +54,9 @@ def test_frozen_decision_policy_and_blind_review(tmp_path, monkeypatch):
     assert scope == sheet["version"]
     assert workflow.preview(ws, "incoming.txt", review_scope=scope)["human_reviewed"] == 4
     assert (
-        workflow.fit_and_evaluate(ws, "saved", "Pick a folder", "incoming.txt", review_scope=scope)[
-            "human_reviewed"
-        ]
+        workflow.fit_and_evaluate(
+            ws, "saved", "Pick a folder", "incoming.txt", review_scope=scope, backend="builtin"
+        )["human_reviewed"]
         == 4
     )
     with pytest.raises(KnackError, match="verified label"):
@@ -131,6 +131,37 @@ def test_real_decisions_and_supervised_laya_via_stdio_restarts(tmp_path):
 
     asyncio.run(exercise())
     assert all(p.read_bytes() == data for p, data in original.items())
+
+
+@pytest.mark.skipif(find_spec("peft") is None, reason="optional vision extra")
+def test_pretrained_text_default_preserves_privacy_over_stdio(tmp_path):
+    root = tmp_path / "inputs"
+    root.mkdir()
+    base = make_vision(tmp_path / "base")
+    (root / "history.csv").write_text(
+        "text,label\n"
+        + "".join(
+            f"{color} message {i},CONFIDENTIAL {color}\n"
+            for color in ("red", "blue")
+            for i in range(10)
+        )
+    )
+
+    async def exercise():
+        async with connect(
+            root, {"KNACK_SMOLVLM_DIR": str(base), "OMP_NUM_THREADS": "2"}
+        ) as session:
+            # call() checks both response channels, including all validation trials.
+            result = await call(
+                session, "fit_and_evaluate", name="colors", task="What color?", source="history.csv"
+            )
+            assert result["recipe"] == "smolvlm-text" and result["reference"] == "frozen_base"
+            assert "validation" in result["comparison"] and len(result["search"]["trials"]) <= 3
+            assert result["status"] in {"saved", "target_missed"}
+        async with connect(root) as session:
+            assert not any(row["active"] for row in (await call(session, "list_models"))["models"])
+
+    asyncio.run(exercise())
 
 
 # Train a test-only starting point on two solid colors to exercise a passing gate.

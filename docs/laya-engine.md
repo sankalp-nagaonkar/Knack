@@ -1,4 +1,6 @@
-# Optional local Laya engine
+# Optional scratch Laya engine
+
+For the pretrained `laya` backend and adapter search, see [pretrained baselines](pretrained.md).
 
 `knack.laya_engine` is a Python backend for one classification question with 2–6 fixed, distinct, human-labeled text categories. It is opt-in via [the system1 recipe](recipes.md#train-a-fixed-choice-text-model), never part of automatic selection. The caller supplies a training partition and separately owns deduplication, dataset splits, consent, evaluation and storage. Do not pass validation or holdout messages to `train` or `fine_tune`.
 

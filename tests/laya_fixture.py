@@ -5,7 +5,7 @@ from pathlib import Path
 MAX_LEN = 64
 
 
-def make_laya(folder: Path) -> Path:
+def make_laya(folder: Path, *, modern: bool = False) -> Path:
     """Write random weights and a tiny vocabulary to a new or empty temp directory.
 
     Pass the returned path to ``laya.Agent(str(path), device="cpu", backend="eager")``.
@@ -27,17 +27,23 @@ def make_laya(folder: Path) -> Path:
         "order delivery anything else my arrived where is lamp"
     ).split()
     tokenizer = BertTokenizer(vocab={token: i for i, token in enumerate(tokens)})
-    encoder = BertConfig(
+    if modern:
+        from transformers import ModernBertConfig, ModernBertModel
+
+    encoder_cls, model_cls = (
+        (ModernBertConfig, ModernBertModel) if modern else (BertConfig, BertModel)
+    )
+    encoder = encoder_cls(
         vocab_size=len(tokenizer),
         hidden_size=16,
-        num_hidden_layers=1,
+        num_hidden_layers=2 if modern else 1,
         num_attention_heads=2,
         intermediate_size=32,
         max_position_embeddings=MAX_LEN,
         pad_token_id=tokenizer.pad_token_id,
     )
     config = {
-        "encoder": "bert",  # The saved encoder/ and tokenizer/ directories take precedence.
+        "encoder": encoder.model_type,  # The saved encoder/ and tokenizer/ directories take precedence.
         "head_layers": 1,
         "act_costs": {},
         "max_len": MAX_LEN,
@@ -47,6 +53,6 @@ def make_laya(folder: Path) -> Path:
     # Preserve the caller's CPU RNG without touching any accelerator RNGs.
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(0)
-        model = DecisionModel(BertModel(encoder), head_layers=1, n_act=1)
+        model = DecisionModel(model_cls(encoder), head_layers=1, n_act=1)
     save_checkpoint(model, tokenizer, config, str(folder))
     return folder

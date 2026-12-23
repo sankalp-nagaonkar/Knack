@@ -1,4 +1,6 @@
-# Train and use a local text classifier
+# Train and use a compact text classifier
+
+This page covers the explicit compact alternative, not the app’s [pretrained default](pretrained.md).
 
 Give Knack examples of past decisions: the message text and the category you actually assigned it. You need 2–100 categories and at least 10 distinct messages in each. Use more if you can: 10 messages leave only two per category to estimate final quality. No model calls or downloaded weights are needed.
 

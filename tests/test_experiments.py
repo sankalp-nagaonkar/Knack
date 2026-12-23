@@ -11,7 +11,14 @@ from knack import experiments, workflow
 from knack.errors import KnackError
 from knack.files import Workspace
 
-_TRAIN = {"op": "train", "id": "fit", "name": "fruit", "task": "Sort fruit", "source": "train.csv"}
+_TRAIN = {
+    "op": "train",
+    "id": "fit",
+    "name": "fruit",
+    "task": "Sort fruit",
+    "source": "train.csv",
+    "backend": "builtin",
+}
 _RUN = {"op": "run", "model": "@fit", "source": "queue.txt"}
 _BENCH = {"op": "benchmark", "models": ["@fit"], "source": "test.csv", "repeats": 2}
 _ASSESS = {"op": "assess", "model": "@fit", "source": "test.csv", "min_f1": 1}

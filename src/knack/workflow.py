@@ -142,6 +142,8 @@ def _evidence(report: dict) -> dict:
         "duplicates": report["duplicates"],
         "candidates": len(report["candidates"]),
     }
+    if "search" in report:
+        result["search"] = report["search"]
     if "comparison" in report:
         result.update(reference=report["reference"], comparison=report["comparison"])
     if test is not None:
@@ -181,7 +183,7 @@ def fit_and_evaluate(
     min_f1: float = 0.8,
     text_column: str | None = None,
     label_column: str | None = None,
-    backend: Backend = "auto",
+    backend: Backend = recipes.DEFAULT,
     epochs: int = 1,
     review_scope: str | None = None,
     *,
@@ -207,6 +209,9 @@ def fit_and_evaluate(
         return {"status": "more_labels_needed", **info}
     labeled = [(text, label) for text, label in data.rows if label is not None]
     config = None
+    if backend == recipes.DEFAULT:
+        backend = hf_models.select_text(len(info["labels"]), len(batch.rows))
+        recipes.validate_training(backend, epochs)
     if backend in recipes.ENGINES:
         stage_only = stage_only or recipes.recipe(backend).compare_base
         artifacts, config, report = advanced.train(backend, batch, task.strip(), min_f1, epochs)
@@ -301,12 +306,12 @@ def _publish(ws, card, result, artifacts, config, index):
         instructions = (
             f"Use the Knack {recipe} runtime in the original workspace.\n"
             f"  knack --workspace FOLDER run {key} NEW_FILE --version {version}\n"
-            "Keep recipe.json and the accompanying safetensors files together."
+            "Keep recipe.json and any accompanying safetensors files together."
         )
         spec = recipes.recipe(recipe)
         if spec.base:
             instructions += (
-                f"\nThis adapter requires its original base. Set {hf_models.ENV[spec.base]}"
+                f"\nThis recipe requires its original base. Set {hf_models.ENV[spec.base]}"
                 " to the same trusted checkpoint."
             )
         if spec.modality == "image":
@@ -384,9 +389,11 @@ def _restore(ws: Workspace, key: str, version: str | None) -> tuple[str, dict, d
     if recipe == "text":
         expected = {"model.json": receipt["sha256"]}  # Includes 0.1 exports.
     else:
-        required = set(recipes.recipe(recipe).files)
+        spec = recipes.recipe(recipe)
         expected = receipt["files"]
-        if set(expected) != required | {"recipe.json"}:
+        if set(expected) != set(spec.files) | {"recipe.json"} and not (
+            spec.learning_rates and set(expected) == {"recipe.json"}
+        ):
             raise KnackError("Incomplete model receipt. Restore a trusted version.")
     artifacts = {}
     for name, digest in expected.items():
@@ -398,7 +405,10 @@ def _restore(ws: Workspace, key: str, version: str | None) -> tuple[str, dict, d
         artifacts[name] = payload
     config = json.loads(artifacts.pop("model.json" if recipe == "text" else "recipe.json"))
     if recipe != "text":
-        recipes.recipe(recipe).check_config(config)
+        spec.check_config(config)
+        frozen = not artifacts
+        if spec.learning_rates and config.get("frozen") is not frozen:
+            raise KnackError("Incomplete pretrained version. Restore the original model files.")
     return version, receipt, config, artifacts
 
 

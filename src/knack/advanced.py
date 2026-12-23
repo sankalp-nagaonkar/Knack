@@ -1,4 +1,4 @@
-"""Opt-in CPU recipes. Share splits and evidence with the small text models.
+"""Local model recipes. Share splits and evidence with the small text models.
 
 Only the process owner can point at a trusted base. No task, filename or client argument
 selects code, a Hub ID or an arbitrary model directory.
@@ -7,6 +7,7 @@ selects code, a Hub ID or an arbitrary model directory.
 import hashlib
 import math
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 
@@ -133,6 +134,106 @@ def aggregate(scores: dict) -> dict:
     }
 
 
+def _fit_candidate(
+    spec: recipes.Recipe,
+    runtime: recipes.Runtime,
+    samples: list[tuple[recipes.Item, str]],
+    epochs: int,
+    parent: recipes.Artifacts | None,
+    report: dict,
+) -> recipes.Artifacts:
+    start = perf_counter()
+    files, stats = runtime.fit(samples, epochs, parent)
+    if set(files) != set(spec.files) or not all(isinstance(b, bytes) and b for b in files.values()):
+        raise KnackError("The recipe did not return the complete set of model files.")
+    if parent and not any(files[k] != parent[k] for k in spec.files if k.endswith(".safetensors")):
+        raise KnackError("No weights changed. Keep the parent and check the new examples.")
+    report["candidates"].append(
+        {
+            "name": spec.key,
+            "backend": spec.key,
+            "training": stats,
+            "fit_ms": (perf_counter() - start) * 1000,
+            "size_bytes": sum(map(len, files.values())),
+        }
+    )
+    return files
+
+
+def _improved(before: dict, after: dict) -> bool:
+    # _regression has already ruled out trading one category or auto error for another.
+    return (
+        after["macro_f1"] > before["macro_f1"]
+        or after["auto_errors"] < before["auto_errors"]
+        or after["auto_sorted"] - after["auto_errors"]
+        > before["auto_sorted"] - before["auto_errors"]
+    )
+
+
+def _climb(
+    spec: recipes.Recipe,
+    config: dict,
+    samples: list[tuple[recipes.Item, str]],
+    epochs: int,
+    parent: recipes.Artifacts | None,
+    report: dict,
+    validate: Callable[[recipes.Artifacts], dict],
+) -> recipes.Artifacts | None:
+    """No holdout access. Continue only the best non-regressing serialized state."""
+    best = report["parent"]["validation"]
+    search = report["search"] = {"trials": [], "best_step": 0, "stop": "budget"}
+    if parent is None and learning._qualifies(best, report["min_f1"]):
+        search["stop"] = "frozen_passed"
+        config["frozen"] = True
+        report["comparison"]["validation"] = {"before": aggregate(best), "after": aggregate(best)}
+        return {}
+
+    incumbent = parent
+    stale = 0
+    # An explicit fine_tune request is one update of the exact approved parent.
+    rates = spec.learning_rates if parent is None else spec.learning_rates[:1]
+    for step, rate in enumerate(rates, 1):
+        runtime = bind(spec, {**config, "learning_rate": rate})
+        files = _fit_candidate(spec, runtime, samples, epochs, incumbent, report)
+        score = validate(files)
+        record = report["candidates"][-1]
+        record["validation"] = score
+        regression = _regression(best, score, "validation")
+        accepted = not regression and _improved(best, score)
+        search["trials"].append(
+            {
+                "step": step,
+                "learning_rate": rate,
+                "device": record["training"].get("device"),
+                "accepted": accepted,
+                "validation": aggregate(score),
+            }
+        )
+        if accepted:
+            incumbent, best, stale = files, score, 0
+            search["best_step"] = step
+            if learning._qualifies(best, report["min_f1"]):
+                search["stop"] = "target"
+                break
+        else:
+            stale += 1
+            record["reason"] = regression or "No improvement on validation examples."
+            if stale >= 2:
+                search["stop"] = "plateau"
+                break
+    report["comparison"]["validation"] = {
+        "before": aggregate(report["parent"]["validation"]),
+        "after": aggregate(best),
+    }
+    if not search["best_step"] or not learning._qualifies(best, report["min_f1"]):
+        report["reason"] = (
+            "No LoRA step both improved validation without regression and met the target."
+        )
+        return None
+    config["frozen"] = False
+    return incumbent
+
+
 def fit_partitions(
     spec: recipes.Recipe,
     config: dict,
@@ -192,31 +293,30 @@ def fit_partitions(
             report["reference"] = "parent" if parent is not None else "frozen_base"
             report["comparison"] = {}
 
-        start = perf_counter()
         samples = [(batch.images[x], label) for x, label in data] if batch.images else data
-        files, stats = runtime.fit(samples, epochs, parent)
-        if set(files) != set(spec.files) or not all(
-            isinstance(b, bytes) and b for b in files.values()
-        ):
-            raise KnackError("The recipe did not return the complete set of model files.")
-        if parent is not None and not any(
-            files[k] != parent[k] for k in spec.files if k.endswith(".safetensors")
-        ):
-            raise KnackError("No weights changed. Keep the parent and check the new examples.")
-        record = {
-            "name": spec.key,
-            "backend": spec.key,
-            "training": stats,
-            "fit_ms": (perf_counter() - start) * 1000,
-            "size_bytes": sum(map(len, files.values())),
-        }
-        report["candidates"].append(record)
+        if spec.learning_rates:
+            files = _climb(
+                spec,
+                config,
+                samples,
+                epochs,
+                parent,
+                report,
+                lambda candidate: evaluate(bind(spec, config), candidate, validation),
+            )
+            if files is None:
+                return None, report
+        else:
+            files = _fit_candidate(spec, runtime, samples, epochs, parent, report)
+
         # Reconstruct from the serialized artifact, not the trainer's in-memory state.
         runtime = bind(spec, config)
         for stage, rows in (("validation", validation), ("holdout", holdout)):
+            if stage == "validation" and spec.learning_rates:
+                continue  # Already checked by _climb.
             if comparison and stage == "holdout":
                 report["parent"][stage] = evaluate(runtime, parent, rows)
-            after = evaluate(runtime, files, rows)
+            after = evaluate(runtime, files, rows) if files else report["parent"][stage]
             if comparison:
                 before = report["parent"][stage]
                 report["comparison"][stage] = {
@@ -224,7 +324,7 @@ def fit_partitions(
                     "after": aggregate(after),
                 }
             if stage == "validation":
-                record["validation"] = after
+                report["candidates"][-1]["validation"] = after
             else:
                 report.update(tested=spec.key, test=after)
             if not learning._qualifies(after, min_f1):

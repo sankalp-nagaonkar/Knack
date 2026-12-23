@@ -9,7 +9,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import hf_datasets, public_data, sources
+from . import hf_datasets, hf_models, public_data, recipes, sources
 from .errors import KnackError
 from .files import Workspace, parse_rows
 
@@ -273,6 +273,7 @@ def train_public(
     labels: list[str] | None = None,
     all_labels: bool = False,
     approved: bool = False,
+    backend: str = recipes.DEFAULT,
     with_test: bool = False,
     min_f1: float = 0.8,
 ) -> dict:
@@ -310,6 +311,24 @@ def train_public(
             "Omit --with-test and plan a separate check with fresh labels."
         )
 
+    if backend == recipes.DEFAULT:
+        backend = hf_models.select_text(len(chosen))
+    if backend != "builtin":
+        if backend not in recipes.pretrained_text():
+            raise KnackError(
+                "Choose a pretrained text recipe or request builtin for public training."
+            )
+        spec = recipes.recipe(backend)
+        if len(chosen) > spec.max_classes:
+            raise KnackError(f"Choose at most {spec.max_classes} classes for this recipe.")
+        # Check local setup before requesting the dataset.
+        hf_models.checkpoint(spec.base)
+        if not any(
+            e["name"] == spec.base and e["dependencies_present"]
+            for e in hf_models.catalog()["engines"]
+        ):
+            raise KnackError("Install the optional dependencies listed by knack recipes.")
+
     def snapshot(split: str) -> dict:
         return import_dataset(
             ws,
@@ -331,7 +350,7 @@ def train_public(
         f"Classify text by the selected categories of {entry['id']}.",
         train["source"],
         min_f1=min_f1,
-        backend="builtin",
+        backend=backend,
         stage_only=True,
     )
     result = {

@@ -22,6 +22,31 @@ def _recipes() -> dict:
     return json.loads(files("knack").joinpath("checkpoints.json").read_bytes())
 
 
+def select_text(classes: int, rows: int = 0) -> str:
+    """Choose only an unambiguous, configured, applicable recipe. Never guess from file contents."""
+    ready = {
+        e["name"]
+        for e in catalog()["engines"]
+        if e["dependencies_present"] and e["directory_configured"]
+    }
+    choices = []
+    for key in recipes.pretrained_text():
+        spec = recipes.recipe(key)
+        if spec.base in ready and classes <= spec.max_classes and rows <= spec.max_rows:
+            choices.append(key)
+    if not choices:
+        raise KnackError(
+            "No configured pretrained text model fits this task. Check local_recipes (knack recipes) "
+            "for limits, dependencies and base setup, or explicitly choose an alternative backend. "
+            "Nothing downloaded or trained."
+        )
+    if len(choices) > 1:
+        raise KnackError(
+            "Several pretrained models fit. Choose a backend: " + ", ".join(choices) + "."
+        )
+    return choices[0]
+
+
 def catalog() -> dict:
     """No network probes, file contents or absolute paths in a client response."""
     engines = []
@@ -29,9 +54,9 @@ def catalog() -> dict:
         engines.append(
             {
                 "name": name,
-                "purpose": "Suggest which text to review"
+                "purpose": "Score frozen text decisions or adapt with LoRA"
                 if name == "laya"
-                else "Tune an image sorter",
+                else "Classify text or tune an image sorter",
                 "repo": recipe["repo"],
                 "revision": recipe["revision"],
                 "license": recipe["license"],
@@ -43,6 +68,7 @@ def catalog() -> dict:
         )
     return {
         "engines": engines,
+        "default_backend": recipes.DEFAULT,
         "training": [spec.describe() for spec in recipes.ENGINES.values()],
         "compact": list(recipes.COMPACT),
         "note": "These are setup checks only. No weights downloaded, opened or tested.",

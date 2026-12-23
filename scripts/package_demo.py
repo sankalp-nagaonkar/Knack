@@ -30,6 +30,7 @@ ENGINE = (
     "checkpoints.json",
     "hf_skills.py",
     "laya_engine.py",
+    "laya_lora.py",
     "_laya.py",
     "system_one.py",
     "vision_engine.py",

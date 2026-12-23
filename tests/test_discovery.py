@@ -208,7 +208,14 @@ def test_train_and_benchmark_pinned_files_in_script(hub, tmp_path):
     spec = {
         "format": "knack-run-v1",
         "steps": [
-            {"op": "train", "id": "fit", "name": "fruit", "task": "Fruit routing", "source": train},
+            {
+                "op": "train",
+                "id": "fit",
+                "name": "fruit",
+                "task": "Fruit routing",
+                "source": train,
+                "backend": "builtin",
+            },
             {
                 "op": "benchmark",
                 "models": ["@fit"],

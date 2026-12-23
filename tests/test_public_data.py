@@ -99,6 +99,22 @@ def test_all_public_choices_are_explicit_before_contact(tmp_path, overrides, mon
     assert not list(tmp_path.iterdir())
 
 
+def test_public_default_requires_pretrained_setup_before_downloading(tmp_path, monkeypatch):
+    monkeypatch.delenv("KNACK_LAYA_DIR", raising=False)
+    monkeypatch.delenv("KNACK_SMOLVLM_DIR", raising=False)
+    monkeypatch.setattr(hf_datasets, "_get", lambda *a, **kw: pytest.fail("network"))
+    with pytest.raises(KnackError, match="No configured pretrained"):
+        datasets.train_public(
+            Workspace(tmp_path),
+            "sort",
+            "banking77",
+            license_id="cc-by-4.0",
+            labels=["declined_transfer", "pending_transfer"],
+            approved=True,
+        )
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.fixture
 def hub(monkeypatch):
     # Substitute a small local JSONL hub at the HTTP boundary. Real metadata parser,
@@ -192,6 +208,8 @@ def run_public(tmp_path, monkeypatch, *args):
             "train-public",
             "CONFIDENTIAL",
             "fixture",
+            "--backend",
+            "builtin",
             "--license",
             "cc0-1.0",
             "--approve-download",
@@ -244,6 +262,7 @@ def test_no_implicit_external_check_or_activation(hub, tmp_path):
         Workspace(tmp_path),
         "pilot",
         "fixture",
+        backend="builtin",
         license_id="cc0-1.0",
         all_labels=True,
         approved=True,
@@ -260,7 +279,9 @@ def test_independent_failure_is_visible_and_never_switches(
     if corrupt:
         files["test"] += b"corrupt"
     ws = Workspace(tmp_path)
-    active = workflow.fit_and_evaluate(ws, "confidential", "Keep me", sources.HISTORY)
+    active = workflow.fit_and_evaluate(
+        ws, "confidential", "Keep me", sources.HISTORY, backend="builtin"
+    )
     assert run_public(tmp_path, monkeypatch, "--with-test") == 1
     result = json.loads(capsys.readouterr().out)
     assert result["training"]["status"] == "saved"

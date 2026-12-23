@@ -103,7 +103,15 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                 assert tool.annotations.open_world_hint == (
                     name in ("find_datasets", "inspect_dataset")
                 )
-            assert len((await call(client, "local_recipes"))["engines"]) == 2
+            catalog = await call(client, "local_recipes")
+            assert len(catalog["engines"]) == 2
+            assert catalog["default_backend"] == "pretrained"
+            blocked = await client.call_tool(
+                "fit_and_evaluate",
+                {"name": "new", "task": "Which category?", "source": "demo:history"},
+            )
+            assert blocked.is_error and "pretrained" in blocked.content[0].text
+            assert not (await call(client, "list_models"))["models"]
             assert len((await call(client, "find_hf_skills"))["skills"]) == 18
             assert (await call(client, "preview"))["sources"] == ["mail.csv"]
             preview = await call(client, "preview", source="demo:history")
@@ -114,6 +122,7 @@ def test_stdio_train_stop_restart_sort(tmp_path):
                 name="My cards",
                 task="Sort card messages",
                 source="demo:history",
+                backend="builtin",
             )
             assert trained["status"] == "saved"
             await call(
@@ -170,7 +179,12 @@ def test_stdio_train_stop_restart_sort(tmp_path):
             )
             assert "books item" not in json.dumps(swapped)
             local = await call(
-                other, "fit_and_evaluate", name="shop", task="Sort products", source="history.csv"
+                other,
+                "fit_and_evaluate",
+                name="shop",
+                task="Sort products",
+                source="history.csv",
+                backend="builtin",
             )
             assert local["status"] == "saved"
             assert "CONFIDENTIAL" in (folder / local["report"]).read_text()

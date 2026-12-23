@@ -57,7 +57,12 @@ def _parser() -> argparse.ArgumentParser:
         default=0.8,
         help="minimum category-balanced score from 0 to 1 (default 0.8); models must also sort some examples without review",
     )
-    train.add_argument("--backend", choices=recipes.BACKENDS, default="auto")
+    train.add_argument(
+        "--backend",
+        choices=recipes.BACKENDS,
+        default=recipes.DEFAULT,
+        help="default: pretrained (frozen first, then LoRA if needed); auto is compact only",
+    )
     train.add_argument(
         "--epochs", type=int, default=1, help="adapter passes; see recipes for limits"
     )
@@ -175,7 +180,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     download.add_argument("--approve-download", action="store_true", dest="approved")
     public = sub.add_parser(
-        "train-public", help="import approved public labels and test a compact candidate locally"
+        "train-public", help="import approved public labels and test a candidate locally"
     )
     public.add_argument("name", help="short model name")
     public.add_argument("dataset", help="pinned public dataset key from knack datasets")
@@ -186,6 +191,11 @@ def _parser() -> argparse.ArgumentParser:
     selection.add_argument("--labels", nargs="+", help="keep just these exact original class names")
     selection.add_argument(
         "--all-labels", action="store_true", help="use the complete list of classes"
+    )
+    public.add_argument(
+        "--backend",
+        choices=(recipes.DEFAULT, *recipes.pretrained_text(), "builtin"),
+        default=recipes.DEFAULT,
     )
     public.add_argument("--min-f1", type=float, default=0.8)
     public.add_argument(
@@ -252,7 +262,10 @@ def _print_public(result: dict, root: Path) -> None:
         print(
             "No independent score.", result.get("reason", "Check on representative new examples.")
         )
-    print("Open offline:", root / fit["browser"])
+    if "browser" in fit:
+        print("Open offline:", root / fit["browser"])
+    else:
+        print("Local model folder:", root / fit["folder"])
 
 
 def _try_messages(ws: Workspace, trained: dict) -> None:

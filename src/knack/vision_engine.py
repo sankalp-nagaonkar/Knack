@@ -1,4 +1,4 @@
-"""Offline, single-image classification with SmolVLM-256M-Instruct and LoRA."""
+"""Offline, fixed-choice image or text classification with SmolVLM and LoRA."""
 
 from __future__ import annotations
 
@@ -102,11 +102,14 @@ class VisionModel:
         adapter: dict[str, bytes] | None = None,
         *,
         frozen: bool = False,
+        text_only: bool = False,
     ) -> None:
         if frozen and adapter is not None:
             raise KnackError("Use the frozen base or a saved adapter, not both.")
         self._frozen = frozen
         self._prompt = _prompt(task, labels)
+        self._text_only = text_only
+        self._device = "cpu"
         self._labels = tuple(labels)
         with _guard("Check the local SmolVLM-256M-Instruct checkpoint and vision dependencies."):
             import torch
@@ -207,15 +210,35 @@ class VisionModel:
         with _guard("Could not save the vision adapter."):
             from safetensors.torch import save
 
-            return {_CONFIG_NAME: _CONFIG, _WEIGHTS_NAME: save(self._state())}
+            tensors = {k: v.detach().cpu().contiguous() for k, v in self._state().items()}
+            return {_CONFIG_NAME: _CONFIG, _WEIGHTS_NAME: save(tensors)}
 
-    def _logits(self, image: bytes) -> Tensor:
-        inputs = self._processor(images=_decode(image), text=self._prompt, return_tensors="pt")
+    def _logits(self, image: bytes | str) -> Tensor:
+        if self._text_only:
+            if not isinstance(image, str):
+                raise KnackError("Use text for the text-only recipe.")
+            # Never treat a message as an image path or an Idefics control token.
+            prompt = self._prompt.replace("<image>", image.replace("<", "‹") + "\n", 1)
+            inputs = self._processor.tokenizer(
+                prompt, return_tensors="pt", return_token_type_ids=False
+            )
+            if inputs["input_ids"].shape[-1] > 512:
+                raise KnackError("Shorten messages or the question to fit 512 tokens.")
+        else:
+            inputs = self._processor(images=_decode(image), text=self._prompt, return_tensors="pt")
+        inputs = {name: t.to(self._device) for name, t in inputs.items()}
         # Only the next answer token is supervised. No prompt/image token is a target.
         output = self._model(**inputs, use_cache=False, logits_to_keep=1)
         return output.logits[0, -1, self._answers]
 
-    def fit(self, examples: list[tuple[bytes, str]], epochs: int = 1) -> dict:
+    def fit(
+        self,
+        examples: list[tuple[bytes | str, str]],
+        epochs: int = 1,
+        *,
+        learning_rate: float = _LR,
+        device: str = "cpu",
+    ) -> dict:
         if self._frozen:
             raise KnackError("The frozen base cannot be trained.")
         with _guard("Could not train the vision adapter. Check the examples and local base."):
@@ -224,10 +247,12 @@ class VisionModel:
             if type(epochs) is not int or not 1 <= epochs <= 10 or not examples:
                 raise KnackError("Supply training examples and choose one to ten epochs.")
             if any(label not in self._labels for _, label in examples):
-                raise KnackError("Use a listed category for every training image.")
+                raise KnackError("Use a listed category for every training example.")
+            self._model.to(device)
+            self._device = device
             trainable = [p for p in self._model.parameters() if p.requires_grad]
             initial = [p.detach().clone() for p in trainable]
-            optimizer = torch.optim.AdamW(trainable, lr=_LR)
+            optimizer = torch.optim.AdamW(trainable, lr=learning_rate, foreach=False)
             rng = random.Random(0)
             order = list(range(len(examples)))
             total_loss = 0.0
@@ -239,7 +264,7 @@ class VisionModel:
                         image, label = examples[i]
                         optimizer.zero_grad(set_to_none=True)
                         logits = self._logits(image)
-                        target = torch.tensor(self._labels.index(label), device="cpu")
+                        target = torch.tensor(self._labels.index(label), device=device)
                         loss = torch.nn.functional.cross_entropy(logits, target)
                         if not torch.isfinite(loss):
                             raise KnackError(
@@ -262,11 +287,12 @@ class VisionModel:
                 "trainable_parameters": sum(p.numel() for p in trainable),
                 "total_parameters": sum(p.numel() for p in self._model.parameters()),
                 "rank": _LORA["r"],
-                "learning_rate": _LR,
+                "learning_rate": learning_rate,
+                "device": device,
             }
 
-    def predict(self, image: bytes) -> dict:
-        with _guard("Could not classify the image. Check the local base and adapter."):
+    def predict(self, image: bytes | str) -> dict:
+        with _guard("Could not classify this input. Check the local base and adapter."):
             import torch
 
             with torch.inference_mode():

@@ -24,7 +24,7 @@ The [catalog](../src/knack/public_datasets.json) pins the source revisions, orig
 
 ## Train on exactly the approved categories
 
-The catalog files are Parquet. Install that optional reader in a trusted checkout if you approve downloading its dependencies. Keep any other extras you need in the same sync command.
+New `train-public` runs [start with a configured pretrained text model](pretrained.md) unless you specify `--backend builtin` as in this portable example. The catalog files are Parquet. Install that optional reader in a trusted checkout if you approve downloading its dependencies. Keep any other extras you need in the same sync command.
 
 ```sh
 uv sync --locked --extra parquet
@@ -35,7 +35,7 @@ The following **local terminal** command authorizes a 293,553-byte file and, onl
 
 ```sh
 .venv/bin/knack --workspace transfer-trial train-public transfer-intents banking77 \
-  --license cc-by-4.0 \
+  --license cc-by-4.0 --backend builtin \
   --labels declined_transfer pending_transfer transfer_fee_charged \
   --approve-download --with-test
 ```

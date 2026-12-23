@@ -60,11 +60,11 @@ The zipapp omits the MCP server and does not install optional engines. `--worksp
 ```sh
 mkdir -p workspace
 uv run --locked knack --workspace workspace preview
-uv run --locked knack --workspace workspace train support demo:history --task "Sort card requests"
+uv run --locked knack --workspace workspace train support demo:history --backend builtin --task "Sort card requests"
 uv run --locked knack --workspace workspace run support demo:inbox
 ```
 
-For your own data, try `uv run --locked knack --workspace workspace preview history.csv`. Use [a message and label column](files.md), or [make a private sheet](review.md) before training.
+This example requests a compact export explicitly. For a new text decision, [choose a pretrained model](pretrained.md) and use its configured environment. For your own data, try `uv run --locked knack --workspace workspace preview history.csv`. Use [a message and label column](files.md), or [make a private sheet](review.md) before training.
 
 Use `--json` before the command for machine-readable output. Exit status 1 means more labels are needed, a quality goal failed, an experiment stopped or a requested external check failed or was unavailable. An inactive candidate can still exist. Status 2 indicates an input, setup or processing error. To compare a third candidate from TuiML, use `uv run --locked --extra tuiml knack demo`. The extra installs a much larger set of libraries. It is optional, never installed by the default demo, and not needed to reuse its exports.
 
@@ -86,4 +86,4 @@ Find the launcher archive, Python zipapp, extension, browser sample and wheel in
 
 ## Remove Knack
 
-Disable or remove the extension in the same client settings, or remove the Codex registration above. Back up the entire private workspace if you want versioned reuse and assessment, including hidden metadata. A compact Sort.html works by itself. An image adapter needs its matching base. Manually exported skills and downloaded bases live in the separate destinations you chose. To discard local results and collected decisions, delete **Knack Results** and **.knack** in the chosen folder yourself. The latter is hidden; in Finder use Command + Shift + period to show hidden files. Removing the extension alone does not delete your work.
+Disable or remove the extension in the same client settings, or remove the Codex registration above. Back up the entire private workspace if you want versioned reuse and assessment, including hidden metadata. A compact Sort.html works by itself. Every pretrained version needs its matching base. Manually exported skills and downloaded bases live in the separate destinations you chose. To discard local results and collected decisions, delete **Knack Results** and **.knack** in the chosen folder yourself. The latter is hidden; in Finder use Command + Shift + period to show hidden files. Removing the extension alone does not delete your work.

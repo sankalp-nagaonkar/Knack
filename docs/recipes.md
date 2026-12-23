@@ -1,13 +1,14 @@
 # Optional local models
 
-The default sorter needs none of this setup. Use these experiments when you specifically want a decision model or an image adapter. They run on CPU. They do not activate a cloud account, request paid compute or use a chat subscription to label data.
+The demo and explicit compact backends need none of this setup. New text fits [start with a pretrained baseline](pretrained.md). Pretrained adapters can train on CUDA, MPS or CPU. They do not activate a cloud account, request paid compute or use a chat subscription to label data.
 
 | Mode | Needs past decisions? | Needs downloaded weights? | What persists |
 | --- | --- | --- | --- |
-| Default text | Yes | No | A standalone browser file, JSON weights and Python runner |
+| Pretrained text (default) | Yes | A matching local base | A task, base fingerprint and, only if needed, LoRA weights |
+| Compact text | Yes | No | A standalone browser file, JSON weights and Python runner |
 | Laya suggestions | No | A trusted general Laya base | A question and its choices, **not** new weights |
 | Supervised Laya | Yes | No | A fixed-choice text checkpoint and recipe |
-| SmolVLM | Yes | A matching SmolVLM base | A LoRA adapter and recipe, **not** the base |
+| SmolVLM images | Yes | A matching SmolVLM base | A LoRA adapter and recipe, **not** the base |
 
 Use `knack recipes` to distinguish **models** (the starting point), **recipes** (what can be learned and the limits), and **versions** (your saved results, listed with `knack models`). This offline catalog is not an accuracy test. See the [runtime contract](contributing.md#adding-a-training-recipe).
 
@@ -27,8 +28,8 @@ For MCP, use that environment's absolute `.venv/bin/knack-mcp` executable and se
 
 If you already have a trusted local base, point to it directly. Otherwise **review the size, terms and destination before authorizing a download**. Use only the command for the base you want, with a new directory under an existing physical parent. Never put credentials in these commands.
 
-- [General English Laya](https://huggingface.co/convaiinnovations/laya/tree/ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5): 846,195,734 bytes, Apache-2.0. Only for suggestions and guided review.
-- [SmolVLM-256M-Instruct](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct/tree/d039ab0d4b9311b617e8ffec1d06c8464364aeb3): 517,886,820 bytes, Apache-2.0. Only for vision.
+- [General English Laya](https://huggingface.co/convaiinnovations/laya/tree/ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5): 846,195,734 bytes, Apache-2.0. For `laya` text classification, suggestions and guided review.
+- [SmolVLM-256M-Instruct](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct/tree/d039ab0d4b9311b617e8ffec1d06c8464364aeb3): 517,886,820 bytes, Apache-2.0. For `smolvlm-text` classification and explicit `vision` image adapters.
 
 ```sh
 .venv/bin/knack fetch laya /absolute/bases/laya --approve-download
@@ -93,7 +94,7 @@ Limit each batch to 100 rows and 64 MiB of image files in total. Use still PNG o
 
 ## Update without replacing a working model
 
-Use `knack --workspace work fine-tune routing extra.csv --version PARENT` to continue a supervised Laya checkpoint (four passes by default). For an existing image adapter, add `--text-column image` (one pass by default). Both accept 1–10 passes. Only use new verified labels for the same task. If you have too few for a split, add `--check-source check.csv` with at least ten distinct, fresh examples per category. The combined rows and images must fit the recipe limits. Don't use the reserved independent test split here. If both files contain the same input with different answers, correct the disagreement first. Matching copies are excluded from the check.
+Use `knack --workspace work fine-tune routing extra.csv --version PARENT` to adapt a saved pretrained text version (one pass by default) or continue a supervised scratch Laya checkpoint (four passes by default). For an existing image adapter, add `--text-column image` (one pass by default). Both accept 1–10 passes. Only use new verified labels for the same task. If you have too few for a split, add `--check-source check.csv` with at least ten distinct, fresh examples per category. The combined rows and images must fit the recipe limits. Don't use the reserved independent test split here. If both files contain the same input with different answers, correct the disagreement first. Matching copies are excluded from the check.
 
 Knack reloads the parent, updates its weights with a fresh optimizer and compares both versions on the same validation examples. Only if those pass does it check the holdout. A lower macro F1, fewer correct examples in any class, more automatic errors, or fewer correct automatic decisions block the update. An unsuccessful gate leaves a report but no new version. A pass isn't a deployment or proof of generalization. [Benchmark](benchmark.md) both on new data. Use `run NAME FILE --version VERSION` for a one-time trial or `use-version NAME VERSION` to switch or roll back the default. No earlier weights are edited.
 
